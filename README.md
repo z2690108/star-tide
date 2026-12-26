@@ -14,6 +14,23 @@
 - 狂暴伤害翻倍，超级巨化半径翻倍，失重降低 70% 重力，超级弹跳把反弹系数从 0.63 提至 0.88。冻结期间不升行也不补行。
 - 星爆、横扫、纵击及十字机关立即对周围八格、同行、同列或行列造成一点伤害，可连锁。悬浮道具不会被机关误触或触发失败。
 
+## Linux 云端初始化
+
+保留原有 Godot 4.7.2 stable 安装步骤，确保命令名为 `godot`。在仓库检出后用开发用户执行以下命令。GoDot游戏 Environment 可将此段追加到安装脚本末尾。
+
+```bash
+set -e
+cd /workspace/star-tide
+bash scripts/setup.sh
+git fetch origin --tags
+```
+
+其他目录请调整路径。离线时可跳过 Git 同步。脚本要求 Bash、Git、Python 3、curl、unzip 和 GNU Coreutils。字体更新使用 FontTools 与 pyftsubset，浏览器验证使用 Python Playwright 和 Chromium。脚本检查这些可选工具，缺少时提示。核心测试由 Godot 直接运行。
+
+脚本校验 `${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates/4.7.2.stable` 中的单线程 Debug 和 Release 压缩包。两个 SHA-256 均匹配时无需联网。缺失或损坏时下载官方标准版模板包（约 1.28 GB），核对 SHA-512 后只安装这两个文件，会替换同名非官方模板。已有本地包可运行 `GODOT_TPZ=/绝对路径/templates.tpz bash scripts/setup.sh`。脚本不自动导出、提交或发布。
+
+安装后保存云环境供新对话复用。新对话先运行上述命令复核工具和标签，再按下方步骤测试。
+
 ## 开发与测试
 
 在 Godot 导入 project.godot 后按 F5。命令行首次运行先导入字体，再运行测试。Web 构建需要对应版本的单线程导出模板。

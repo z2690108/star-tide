@@ -2,6 +2,10 @@
 
 目标是 iPhone Safari 单手操作的竖屏宇宙弹球，同时支持 Windows 鼠标。试玩地址 https://z2690108.github.io/star-tide/ 。暂停面板显示版本。新对话先读本文件、CHANGELOG.md 和 README.md，再核对 Git 远端分支。
 
+## 开发环境
+
+Linux 云机保留 Godot 4.7.2 stable。在仓库根目录执行 `bash scripts/setup.sh` 校验并按需安装单线程 Web 模板，执行 `git fetch origin --tags` 同步版本。具体依赖和离线方式见 README.md。初始化后按 README.md 先导入再运行 smoke.gd 和 Web 导出。已在当前云机验证模板复用、损坏修复、自动化测试及 Chromium 本地加载。下一步在保存后的新云机复核模板是否保留。
+
 ## 现有设计
 
 - Godot 4.7.2，主场景 main.tscn。main.gd 管理绘制、输入和物理，smoke.gd 覆盖核心规则。宽 480，最小高 840，七列。长屏扩展纵向空间，网格从底边向上定位，顶部允许负行号。
