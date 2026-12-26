@@ -4,7 +4,7 @@
 
 ## 新对话先看这里
 
-ST-006 已验收。ST-003 经 st-003-ci 分支开发，核心提交 `a7bd08c` 已通过 [首次 GitHub 检查](https://github.com/z2690108/star-tide/actions/runs/51956285733)，[PR #1](https://github.com/z2690108/star-tide/pull/1) 已扩展至 300 轮，[300 轮验证通过](https://github.com/z2690108/star-tide/actions/runs/51957189492)。ST-007 提高血量成长指数至 1.30，high 第 100 轮从 4/8 降至 2/8，另测 7/24。rc7 待试玩，重点观察第 50–100 轮积压与加速稳定性。交接文档更新后 main 会领先游戏标签。新对话以最新仓库状态为准，先读维护约定与需求池。只要求接手时先汇报，收到开发指令后按编号执行。
+ST-006 已验收。ST-003 经 st-003-ci 分支开发，核心提交 `a7bd08c` 已通过 [首次 GitHub 检查](https://github.com/z2690108/star-tide/actions/runs/51956285733)，[PR #1](https://github.com/z2690108/star-tide/pull/1) 已扩展至 300 轮，[300 轮验证通过](https://github.com/z2690108/star-tide/actions/runs/51957189492)。ST-007 提高血量成长指数至 1.30，high 第 100 轮从 4/8 降至 2/8，另测 7/24。rc7 已验收。交接文档更新后 main 会领先游戏标签。新对话以最新仓库状态为准，先读维护约定与需求池。只要求接手时先汇报，收到开发指令后按编号执行。
 
 | 核对项 | 本次交接基线 |
 |---|---|
