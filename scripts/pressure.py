@@ -4,7 +4,7 @@ import statistics
 import sys
 from collections import defaultdict
 
-def report(lines):
+def parse(lines):
     for line in lines:
         if line.startswith("policy,seed,"):
             break
@@ -18,6 +18,9 @@ def report(lines):
         results[policy].setdefault(values["seed"], []).append(values)
     if not results:
         raise ValueError("没有模拟记录")
+    return results
+
+def summarize(results):
     for policy, games in results.items():
         ends = [game[-1] for game in games.values()]
         print(policy, "局数", len(ends), "失败", sum(r["lost"] for r in ends),
@@ -31,6 +34,9 @@ def report(lines):
             removed = sum(r["removed"] for r in rows)
             ratio = round(added / removed, 3) if removed else "无有效伤害"
             print(f'  {low}–{max(r["turn"] for r in rows)} 轮  样本 {len(rows)}  新增 {added}  消除 {removed}  压力比 {ratio}')
+
+def report(lines):
+    summarize(parse(lines))
 
 if __name__ == "__main__":
     report(sys.stdin)

@@ -75,3 +75,20 @@ python3 scripts/pressure.py < /tmp/tide.log
 随机瞄准两版终止轮中位数均为 9。另两种策略下积压上升。样本不代表真人胜率。下一轮记录真人第 15、30、50 轮的积压、缺球情况和单局时长，再逐项调参。
 
 方法参考 Ian Schreiber 的 [成长与节奏](https://gamebalanceconcepts.wordpress.com/2010/08/18/level-7-advancement-progression-and-pacing/)、[概率](https://gamebalanceconcepts.wordpress.com/2010/07/28/level-4-probability-and-randomness/)和[统计验证](https://gamebalanceconcepts.wordpress.com/2010/08/25/level-8-metrics-and-statistics/)。系数和估值均为本项目试调参数。
+
+## ST-003 · 自动对照
+
+[Actions 运行记录](https://github.com/z2690108/star-tide/actions/workflows/check.yml) 每次源码分支推送测试最终提交，标签及 gh-pages 除外。手动运行只测当前提交。在已安装 Godot 4.7.2 stable 的 Linux 仓库中运行以下命令，测试只读取已提交文件，结果目录在开头打印。
+
+```bash
+python3 -B scripts/test_report.py
+bash scripts/check.sh
+# 对比指定旧提交，例如上一个提交
+bash scripts/check.sh HEAD^
+```
+
+推送时在同一运行器依次检测本次提交与推送前提交。首次、旧提交不可用或压测、模拟器、执行脚本改变时建立基线。每步独立存档，单步上限 15 分钟。摘要显示六组压测合计耗时、每次物理更新 P95、各组结束时静态内存采样最大值和收球情况。三局长测提前失败可能到不了恢复点，结合 stress.log 判断。单次波动不设硬阈值，重复对照后再判断。下载 star-tide-提交号 中的原始日志可复算。断言、脚本错误、超时和数据缺失都会阻止通过。
+
+固定 480×840、种子 1000–1007，每局上限 50 轮。high 和 priority 沿用原逻辑。search 首发后每轮在独立副本比较高位、强化（重复时居中）、左侧和右侧四个落点，各最多 7200 步。只模拟收球前的确定性伤害，不预测随机暴击与新行。先保本轮存活，再最小化高位砖的加权剩余 HP，最后比较得分和拾取收益。只在预算内择优。random 单列参考。
+
+第 40 或 50 轮结算时失败不计该轮存活。第 50 轮仍存活为达标且右截尾。分母为该策略全部 8 局，前后差用百分点。本地首次两次重复结果一致，high、priority、search 的第 40 轮存活均为 8/8，第 50 轮分别为 7/8、7/8、8/8。random 两项均为 0/8。小样本用于回归对照，不推断真人胜率。

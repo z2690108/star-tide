@@ -64,3 +64,7 @@ python3 serve.py
 新对话从 [维护约定](AGENTS.md) 和 [项目现状](PROJECT.md) 开始。按 [需求池](BACKLOG.md) 查进度，按 [路线与版本规则](ROADMAP.md) 选择版本。历史发布见 [CHANGELOG.md](CHANGELOG.md)。
 
 设计资料包括 [体验原则](DESIGN.md)、[美术与画面震动](ART.md)、[声音与旋律](AUDIO.md) 和 [数值调参](BALANCE.md)。标为待开发的内容尚未上线。
+
+## 自动测试
+
+源码分支推送后查看 [GitHub Actions](https://github.com/z2690108/star-tide/actions/workflows/check.yml) 的任务摘要及原始日志。运行方式、基线条件与达标口径见 [数值模拟](BALANCE.md)。自动测试不会发布试玩版本。
