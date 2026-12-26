@@ -88,6 +88,7 @@ var direction = Vector2.DOWN
 var guide_paths = []
 var guide_dirty = true
 var backdrop: Node2D
+var planet_map: ImageTexture
 var halo: GradientTexture2D
 var sky_time = 0.0
 var rim = PackedVector2Array()
@@ -158,6 +159,7 @@ func _ready():
 	add_child(feedback)
 	backdrop = Node2D.new()
 	# 两张渐变代替每帧叠画 56 个大圆，减少高分屏的透明像素混合。
+	planet_map = make_planet()
 	halo = GradientTexture2D.new()
 	halo.width = 128
 	halo.height = 128
@@ -743,13 +745,30 @@ func box(rect,fill,border,radius=10):
 	draw_style_box(style,rect)
 
 func glow(p,r,c):
-	for i in range(6,0,-1):
-		draw_circle(p,r*i/6,Color(c,0.05))
+	draw_texture_rect(halo,Rect2(p-Vector2.ONE*r,Vector2.ONE*r*2),false,Color(c,0.45))
+
+# 只在加载时生成球面明暗和弧形云带，星空重绘时复用纹理。
+func make_planet():
+	var img = Image.create(160,160,false,Image.FORMAT_RGBA8)
+	var light = Vector3(-0.72,-0.66,0.22).normalized()
+	for y in 160:
+		for x in 160:
+			var uv = (Vector2(x,y)-Vector2(79.5,79.5))/79.5
+			if uv.length_squared() > 1: continue
+			var n = Vector3(uv.x,uv.y,sqrt(1-uv.length_squared()))
+			var lit = maxf(0,n.dot(light))
+			var lat = n.y+0.34*n.x-0.19*n.z
+			var bands = sin(lat*24+sin(lat*8))+0.4*sin(lat*74)
+			var tone = Color("10132f").lerp(Color("6456b5"),lit*(0.8+0.1*bands))
+			tone = tone.lerp(Color("94ceff"),pow(1-n.z,3)*(0.22+0.75*lit))
+			tone.a = smoothstep(0,0.18,n.z)
+			img.set_pixel(x,y,tone)
+	return ImageTexture.create_from_image(img)
 
 func sky():
 	backdrop.draw_rect(Rect2(0,0,480,board_h),Color("040714"))
-	backdrop.draw_texture_rect(halo,Rect2(49,49,672,672),false,Color("6346db",0.18))
-	backdrop.draw_texture_rect(halo,Rect2(-266,277,616,616),false,Color("0db8ff",0.13))
+	backdrop.draw_texture_rect(halo,Rect2(49,49,672,672),false,Color("6048bf",0.26))
+	backdrop.draw_texture_rect(halo,Rect2(-266,277,616,616),false,Color("0db8ff",0.18))
 	for i in 165:
 		var p = Vector2((i*163)%477,(i*i*13+i*37)%int(board_h))
 		var c = Color(PALE,0.45+0.25*sin(clock*1.7+i))
@@ -761,30 +780,42 @@ func sky():
 	backdrop.draw_set_transform(planet,-0.36,Vector2(1,0.24))
 	backdrop.draw_arc(Vector2.ZERO,104,PI,TAU,64,Color("413d80"),9,true)
 	backdrop.draw_set_transform(Vector2.ZERO)
-	backdrop.draw_circle(planet,63,Color("7268bc"),true,-1,true)
-	for i in 25:
-		backdrop.draw_circle(planet+Vector2(i*0.6,i*0.85),62-i*0.42,Color("15163a",0.15))
+	backdrop.draw_texture_rect(planet_map,Rect2(planet-Vector2(65,65),Vector2(130,130)),false)
 	backdrop.draw_set_transform(planet,-0.36,Vector2(1,0.24))
-	backdrop.draw_arc(Vector2.ZERO,104,0,PI,64,Color("6961aa"),9,true)
-	backdrop.draw_arc(Vector2.ZERO,112,0,PI,64,Color("8784c9"),2,true)
+	backdrop.draw_arc(Vector2.ZERO,104,0,PI,64,Color("8378db",0.65),7,true)
+	backdrop.draw_arc(Vector2.ZERO,112,0,PI,64,Color("b1b6ff",0.7),1.6,true)
 	backdrop.draw_set_transform(Vector2.ZERO)
 
 func brick(p,b):
 	var c = b.color.lerp(Color.WHITE,b.flash*5)
 	if b.kind == PLAIN:
+		# 外沿沿用碰撞顶点，内层高光随朝向变化。受击时保留深色数字。
+		var shade = c.lerp(Color("a44610"),0.52)
+		var shine = c.lerp(Color("fffbd6"),0.68)
 		if b.vertices.is_empty():
-			draw_circle(p,b.radius,c,true,-1,true)
+			var r = b.radius
+			draw_circle(p,r,shade,true,-1,true)
+			draw_circle(p+Vector2.UP*1.6,r-1.6,c,true,-1,true)
+			draw_arc(p,r-1.5,3.42,5.95,28,shine,2.4,true)
+			draw_arc(p,r-4.5,0.25,2.52,24,Color(shade,0.5),1.4,true)
 		else:
-			var poly = b.vertices.duplicate()
-			for i in poly.size(): poly[i] += p
-			draw_colored_polygon(poly,c)
-			poly.append(poly[0])
-			draw_polyline(poly,c,1.2,true)
+			var outer = PackedVector2Array()
+			var inner = PackedVector2Array()
+			var colors = PackedColorArray()
+			for v in b.vertices:
+				outer.append(p+v)
+				inner.append(p+v*0.85)
+				colors.append(shade.lerp(shine,clampf(0.5-(v.y+v.x*0.35)/46,0,1)))
+			draw_polygon(outer,colors)
+			draw_colored_polygon(inner,c)
+			outer.append(outer[0])
+			draw_polyline(outer,Color(shine,0.65),1.2,true)
 		var size = 22 if b.hp < 10 else 17
 		if b.vertices.size() == 3 and b.hp >= 10: size = 14
 		label(str(b.hp),p.x,p.y+round(size*0.37),size,INK)
 	else:
 		draw_circle(p,26,INK)
+		draw_circle(p,21,Color(c,0.10))
 		if b.kind in DURATION:
 			for i in 8:
 				var start = clock*0.6+i*PI/4
@@ -864,10 +895,15 @@ func arena():
 	draw_line(Vector2(divider,17),Vector2(divider,37),Color(PALE,0.4),1.5)
 	draw_string(FONT,Vector2(divider+18,33),"第 %d 回合"%wave,HORIZONTAL_ALIGNMENT_LEFT,-1,17,ICE)
 	for x in [442,452]: draw_line(Vector2(x,18),Vector2(x,36),PALE,4)
-	var rail = Color("465777")
+	var rail = Color("536990")
+	draw_arc(Vector2(447,27),19,0,TAU,40,Color(ICE,0.32),1.5,true)
 	for x in [16,464]:
+		draw_line(Vector2(x,54),Vector2(x,board_h-66),Color(ICE,0.065),6)
+		for y in [LIMIT,board_h-66]:
+			draw_circle(Vector2(x,y),3,RED if y==LIMIT else ICE,true,-1,true)
 		draw_polyline(PackedVector2Array([Vector2(x,board_h-65),Vector2(x,53),Vector2(240+(x-240)*0.17,LIMIT)]),rail,2,true)
 	draw_polyline(rim,rail,2,true)
+	draw_arc(Vector2(240,board_h-45),3,0,TAU,12,ICE,1.5,true)
 	draw_dashed_line(Vector2(16,LIMIT),Vector2(464,LIMIT),Color(RED,0.75),1.5,7)
 	label("×%d"%count,303,69,16,ICE)
 	if active(PAD):
@@ -931,11 +967,14 @@ func sound_controls():
 
 func action_button(rect,caption,primary=false):
 	var center = rect.get_center()
+	box(Rect2(rect.position+Vector2.DOWN*3,rect.size),Color("070f25"),Color("070f25"),14)
 	box(rect,ICE if primary else Color("1a2946"),ICE if primary else Color("40557c"),14)
+	draw_line(rect.position+Vector2(15,2),rect.position+Vector2(rect.size.x-15,2),Color(Color.WHITE,0.42 if primary else 0.13),1.5)
 	label(caption,center.x,center.y+7,20,INK if primary else Color.WHITE)
 
 func pause_panel(mid):
 	box(menu_bounds(),Color("101932"),Color("435581"),24)
+	draw_arc(Vector2(240,mid-202),24,0,TAU,42,Color(ICE,0.35),1.5,true)
 	for x in [235,245]:
 		draw_line(Vector2(x,mid-213),Vector2(x,mid-191),ICE,5)
 	label("已暂停",240,mid-148,30)
@@ -945,7 +984,7 @@ func pause_panel(mid):
 	action_button(menu_button(1),"帮助")
 	action_button(menu_button(2),"重新开始")
 	if DEV_MENU: action_button(menu_button(3),"开发者")
-	label("v1.6.0",240,mid+(299 if DEV_MENU else 229),13,PALE)
+	label("v1.7.0",240,mid+(299 if DEV_MENU else 229),13,PALE)
 
 func overlay():
 	var mid = board_h/2
@@ -1034,11 +1073,34 @@ func draw_damage_marks(offset):
 		draw_rect(Rect2(p.x-6*text.length(),p.y-15,12*text.length(),19),Color(INK,0.82*fade))
 		label(text,p.x,p.y,16,Color(Color.WHITE,fade))
 
+func orb(p,tint,detailed):
+	if not detailed:
+		draw_circle(p,radius,Color.WHITE)
+		return
+	draw_circle(p,radius,tint,true,-1,true)
+	draw_circle(p+Vector2.UP*radius*0.1,radius*0.78,Color("e0ffff"),true,-1,true)
+	draw_circle(p-Vector2.ONE*radius*0.28,radius*0.42,Color.WHITE,true,-1,true)
+
+func draw_shards(offset):
+	# 每组最多八片，连锁时缩减。固定角度和速度，不消耗关卡随机数。
+	var pieces = 8 if effects.size()<=5 else 4
+	for j in range(maxi(0,effects.size()-12),effects.size()):
+		var fx = effects[j]
+		var u = fx[2]/0.42
+		var origin = fx[0]+offset
+		if u<0.45: draw_arc(origin,10+u*56,0,TAU,24,Color(fx[1],0.85-u*1.85),2,true)
+		for i in pieces:
+			var axis = Vector2.RIGHT.rotated(i*TAU/pieces+j*0.7)
+			var pos = origin+axis*(13+(1-pow(1-u,2))*(25+i%3*7))+Vector2.DOWN*18*u*u
+			var edge = axis.rotated(u*3)*(1-u)*5
+			draw_line(pos-edge,pos+edge,Color(fx[1],1-u),3*(1-u)+0.5,true)
+
 func _draw():
 	arena()
 	# 图标会重置画布变换，只给球场物件传绘制偏移，HUD、判定线和输入坐标不动。
 	var offset = board_offset()
 	draw_blasts(offset)
+	draw_shards(offset)
 	for cell in blocks:
 		var p = center(cell)
 		if state==RISE and not active(FREEZE): p.y -= smoothstep(0,0.32,timer)*64
@@ -1058,18 +1120,14 @@ func _draw():
 	var tint = GOLD if active(POWER) else ICE
 	glow(ORIGIN,34,tint)
 	draw_arc(ORIGIN,23,-PI*1.15,PI*0.15,40,tint,3,true)
-	draw_circle(ORIGIN,radius,Color.WHITE)
+	orb(ORIGIN,tint,true)
 	var trail_limit = 0 if balls.size()>64 else (2 if balls.size()>24 else 7)
 	for ball in balls:
 		for i in mini(trail_limit,ball.trail.size()):
 			draw_circle(ball.trail[i]+offset,radius*(1-i*0.12),Color(tint,0.5-i*0.065))
 		if trail_limit == 7: glow(ball.p+offset,radius*2,tint)
 		elif trail_limit: draw_circle(ball.p+offset,radius*1.5,Color(tint,0.22))
-		draw_circle(ball.p+offset,radius,Color.WHITE)
-	for fx in effects:
-		var u = fx[2]/0.42
-		for i in 12:
-			draw_circle(fx[0]+offset+Vector2.RIGHT.rotated(i*PI/6)*(15+u*52),4*(1-u),fx[1])
+		orb(ball.p+offset,tint,trail_limit==7)
 	if toast_time>0:
 		icon(toast,Vector2(184,60),11)
 	if menu != Menu.CLOSED or state==LOST: overlay()
