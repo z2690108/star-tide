@@ -1,4 +1,4 @@
-# 星潮开发交接 · v1.3.0-rc7 公开测试版
+# 星潮开发交接 · v1.4.0 公开测试版
 
 《星潮》是 Godot 4.7.2 开发的单手竖屏宇宙弹球，当前只有无限休闲模式。主要设备为 iPhone，重点复测 Chrome 和 Safari，同时支持 Windows 鼠标。[公开试玩](https://z2690108.github.io/star-tide/) · [源码仓库](https://github.com/z2690108/star-tide) · [维护约定](AGENTS.md) · [需求池](BACKLOG.md)
 
@@ -8,11 +8,11 @@ ST-006 已验收。ST-003 经 st-003-ci 分支开发，核心提交 `a7bd08c` �
 
 | 核对项 | 本次交接基线 |
 |---|---|
-| 公开测试版 | [v1.3.0-rc7](https://github.com/z2690108/star-tide/tree/v1.3.0-rc7) 源码 `0e6097e`，暂停页显示完整版本 |
-| 网页构建 | [web-v1.3.0-rc7](https://github.com/z2690108/star-tide/tree/web-v1.3.0-rc7) 对应 gh-pages `1cd90bb` |
-| rc7 发布包 index.pck SHA-256 | `cde5d3b7e36e287947d7ea0cc8897eb5a90246e849d3821b51ce936884890e86` |
+| 公开测试版 | [v1.4.0](https://github.com/z2690108/star-tide/tree/v1.4.0) 源码 `637c30e`，暂停页显示完整版本 |
+| 网页构建 | [web-v1.4.0](https://github.com/z2690108/star-tide/tree/web-v1.4.0) 对应 gh-pages `f69978a` |
+| v1.4.0 发布包 index.pck SHA-256 | `68b0c717a66fde4df2165ee1b520c797517811bd6e4ea7ab89c16fcf56f2919f` |
 | 上一正式版 | v1.2.0。rc1 仅作过临时预览，公开测试从 rc2 开始 |
-| 最近完成 | ST-002 版本规范已落实。ST-006 已验收，已移除设备马达振动和第三个开关，保留音乐与音效 |
+| 最近完成 | ST-007 已验收。ST-001 碰撞旋律及 ST-008 暂停菜单同版测试，均待试玩 |
 
 ## v1.4.0 玩法反馈与暂停菜单
 
