@@ -1,6 +1,8 @@
 extends Node2D
 
-const Balance = preload("res://balance.gd")
+const Difficulty = preload("res://balance/difficulty_model.gd")
+const Rewards = preload("res://balance/reward_model.gd")
+const Balance = preload("res://balance/balance_config.gd")
 const ICE = Color("61ffdb")
 const GOLD = Color("ffcc65")
 const LILAC = Color("cf9aff")
@@ -306,26 +308,21 @@ func settle():
 	refresh_stats()
 
 func reward_for(row):
-	var slot = Balance.REWARDS[(row-1) % Balance.REWARDS.size()]
+	var slot = Rewards.slot(row)
 	if slot == 0: return PLAIN
 	if slot == 1: return EXTRA
+	var group = Rewards.draw()
+	if group < 0: return PLAIN
 	var pools = [TRAPS, [SIZE,PAD,POWER,SPRING,FREEZE], [PIERCE,SPLIT,CRIT,ATTACK], [MIRROR,FLOAT,GIANT]]
-	var total = 0
-	for weight in Balance.WEIGHTS: total += weight
-	var roll = randi_range(0,total-1)
-	for i in pools.size():
-		roll -= Balance.WEIGHTS[i]
-		if roll >= 0: continue
-		var pool = pools[i].duplicate()
-		for kind in CAPS:
-			if level.get(kind,0)>=CAPS[kind]: pool.erase(kind)
-		return pool.pick_random()
-	return PLAIN
+	var pool = pools[group].duplicate()
+	for kind in CAPS:
+		if level.get(kind,0)>=CAPS[kind]: pool.erase(kind)
+	return pool.pick_random()
 
 func spawn_row(row):
 	var slots = range(7)
 	slots.shuffle()
-	var stats = Balance.profile(row)
+	var stats = Difficulty.profile(row)
 	# 小数密度按概率取整，避免跨节点突然多出整列，始终留一条空隙。
 	var bricks = clampi(floori(stats.x+randf()),1,5)
 	for i in bricks:
@@ -580,7 +577,7 @@ func overlay():
 		label(INFO[k],245,y+6,17)
 		if page==1: label(str(DURATION[k]),404,y+6,16,GOLD)
 		y += 43 if page==0 else 51
-	label("v1.2.0",240,mid+235,13,PALE)
+	label("v1.3.0-rc2",240,mid+235,13,PALE)
 	label("<",84,mid+285,25,ICE)
 	label("继续",240,mid+285,22)
 	label(">",396,mid+285,25,ICE)

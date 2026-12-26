@@ -1,12 +1,20 @@
 extends SceneTree
 
-const Balance = preload("res://balance.gd")
+const Difficulty = preload("res://balance/difficulty_model.gd")
+const Rewards = preload("res://balance/reward_model.gd")
+const Balance = preload("res://balance/balance_config.gd")
 
 func _initialize():
 	var g = load("res://main.tscn").instantiate()
 	root.add_child(g)
 	if "--balance" in OS.get_cmdline_user_args():
-		simulate_balance(g)
+		var trials = 8
+		var turns = 50
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--trials="): trials = arg.get_slice("=",1).to_int()
+			if arg.begins_with("--turns="): turns = arg.get_slice("=",1).to_int()
+		assert(trials > 0 and turns > 0)
+		preload("res://balance/simulator.gd").run(g,trials,turns)
 		quit()
 		return
 	check_generation(g)
@@ -127,25 +135,32 @@ func _initialize():
 	quit()
 
 func check_generation(g):
-	assert(Balance.CURVE[0][0] == 1)
-	var last = [0, 0, 1, 1]
-	for point in Balance.CURVE:
-		assert(point[0] > last[0] and point[1] >= maxf(1,last[1]) and point[1] <= 5)
-		assert(point[2] >= last[2] and point[3] >= maxi(point[2],last[3]))
-		assert(Balance.profile(point[0]).is_equal_approx(Vector3(point[1],point[2],point[3])))
-		last = point
-	assert(Balance.TAIL_MAX >= Balance.TAIL_MIN and Balance.TAIL_MIN >= 0)
+	assert(Balance.MIN_BRICKS >= 1 and Balance.MAX_BRICKS <= 5)
+	assert(Balance.SPREAD >= 0 and Balance.SPREAD < 1 and Balance.BUDGET >= 0)
+	assert(Balance.VALUES.size() == 4 and Balance.VALUES.min() > 0)
+	var previous = Vector3.ZERO
+	for row in range(1,1001):
+		var point = Difficulty.profile(row)
+		assert(point.x >= previous.x and point.x <= 5 and point.y >= 1 and point.y <= point.z)
+		assert(point.y >= previous.y and point.z >= previous.z)
+		previous = point
+	assert(is_equal_approx(Difficulty.profile(int(Balance.MIDPOINT)).x,(Balance.MIN_BRICKS+Balance.MAX_BRICKS)/2))
 	assert(Balance.REWARD_HP_STEP > 0 and Balance.REWARD_HP_CAP >= 1)
 	assert(Balance.WEIGHTS.size() == 4 and Balance.WEIGHTS.min() >= 0 and Balance.WEIGHTS.max() > 0)
 	assert(not Balance.REWARDS.is_empty())
 	seed(321)
+	var value = 0.0
+	for i in 20000:
+		var group = Rewards.draw()
+		if group >= 0: value += Balance.VALUES[group]
+	assert(absf(value/20000-minf(Balance.BUDGET,Rewards.expected())) < 0.05)
 	g.reset()
 	assert(g.blocks.size() == Balance.OPENING.size()+1)
 	assert(g.blocks[Vector2i(3,5)].kind == g.EXTRA)
 	for row in range(1,201):
 		g.blocks.clear()
 		g.spawn_row(row)
-		var stats = Balance.profile(row)
+		var stats = Difficulty.profile(row)
 		var slot = Balance.REWARDS[(row-1)%Balance.REWARDS.size()]
 		assert(slot in [0,1,2])
 		var plain = 0
@@ -159,34 +174,6 @@ func check_generation(g):
 				assert((slot == 1) == (b.kind == g.EXTRA))
 				assert(b.hp >= 1 and b.hp <= Balance.REWARD_HP_CAP)
 		assert(plain in [floori(stats.x),ceili(stats.x)])
-		assert(g.blocks.size() <= 6 and g.blocks.size()-plain == int(slot != 0))
-
-# Fixed policy for comparing configurations, independent of the player's record.
-func simulate_balance(g):
-	print("trial turns balls bricks hp lost")
-	for i in 16:
-		seed(1000+i)
-		g.reset()
-		while g.wave <= 45 and g.state!=g.LOST:
-			var best=9999
-			var target=Vector2(240,500)
-			for c in g.blocks:
-				var b=g.blocks[c]
-				if b.kind in g.DURATION: continue
-				var cost=c.y*10+abs(c.x-3)-(15 if b.kind==g.EXTRA else 0)
-				if cost<best:
-					best=cost
-					target=g.center(c)
-			g.press(target)
-			g.release(target)
-			for j in 2400:
-				g._physics_process(1.0/60)
-				if g.state==g.AIM or g.state==g.LOST: break
-			assert(g.state==g.AIM or g.state==g.LOST)
-		var hp = 0
-		var bricks = 0
-		for b in g.blocks.values():
-			if b.kind == g.PLAIN:
-				hp += b.hp
-				bricks += 1
-		print(i," ",g.wave-1," ",g.count," ",bricks," ",hp," ",g.state==g.LOST)
+		var bonus = g.blocks.size()-plain
+		assert(g.blocks.size() <= 6 and bonus in [0,1])
+		if slot != 2: assert(bonus == slot)
