@@ -132,6 +132,7 @@ func _initialize():
 			assert(g.balls.is_empty() and g.pending == 0)
 			if g.state == g.LOST: break
 			assert(g.wave == turn+2)
+	check_search(g)
 	print("PASS")
 	quit()
 
@@ -195,3 +196,21 @@ func check_audio():
 	assert(other.hits == 1 and first.hits == 5)
 	sound.music.free()
 	sound.free()
+
+func check_search(g):
+	# 启用暴击，确认候选试射不消耗真实关卡或瞄准随机序列。
+	g.reset()
+	g.wave = 2
+	g.level[g.CRIT] = 10
+	var rng = RandomNumberGenerator.new()
+	rng.seed = 1234
+	var initial = rng.state
+	var blocks = g.blocks.duplicate(true)
+	seed(830)
+	var expected = randi()
+	seed(830)
+	var target = preload("res://balance/simulator.gd").aim(g,"search",rng)
+	assert(randi() == expected and rng.state == initial)
+	assert(g.blocks == blocks and g.state == g.AIM and g.score == 0 and g.wave == 2)
+	assert(g.level == {g.CRIT:10} and g.earned.is_empty() and g.balls.is_empty())
+	assert(target.y > g.LIMIT and target.y < g.board_h-36)
