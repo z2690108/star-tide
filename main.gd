@@ -341,7 +341,7 @@ func press(p):
 		press_menu(p)
 		queue_redraw()
 	elif p.y < 64:
-		if p.x < 82 and state != LOST:
+		if 398 <= p.x and p.x <= 480 and state != LOST:
 			clear_shake()
 			stop_aim()
 			menu = Menu.PAUSE
@@ -840,14 +840,12 @@ func guide():
 		draw_arc(path[1],radius,0,TAU,32,ink,2,true)
 
 func arena():
-	for x in [28,36]: draw_line(Vector2(x,19),Vector2(x,34),PALE,4)
-	draw_arc(Vector2(77,26),8,0,TAU,24,PALE,2,true)
-	draw_polyline(PackedVector2Array([Vector2(77,21),Vector2(77,26),Vector2(81,28)]),PALE,2,true)
-	label("%02d:%02d"%[int(elapsed)/60,int(elapsed)%60],121,33,17)
-	label("%05d"%score,240,32,21)
-	for i in 3:
-		draw_line(Vector2(389,21+i*5),Vector2(406-i*3,21+i*5),ICE,2)
-	label("%02d"%wave,436,33,18)
+	var points = "%05d"%score
+	draw_string(FONT,Vector2(20,35),points,HORIZONTAL_ALIGNMENT_LEFT,-1,23)
+	var divider = 40+FONT.get_string_size(points,HORIZONTAL_ALIGNMENT_LEFT,-1,23).x
+	draw_line(Vector2(divider,17),Vector2(divider,37),Color(PALE,0.4),1.5)
+	draw_string(FONT,Vector2(divider+18,33),"第 %d 回合"%wave,HORIZONTAL_ALIGNMENT_LEFT,-1,17,ICE)
+	for x in [442,452]: draw_line(Vector2(x,18),Vector2(x,36),PALE,4)
 	var rail = Color("465777")
 	for x in [16,464]:
 		draw_polyline(PackedVector2Array([Vector2(x,board_h-65),Vector2(x,53),Vector2(240+(x-240)*0.17,LIMIT)]),rail,2,true)

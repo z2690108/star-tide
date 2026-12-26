@@ -265,7 +265,7 @@ func check_menu(g):
 	g.score = g.best+100
 	var record = g.score
 	g.save_round()
-	g.press(Vector2(448,32))
+	g.press(Vector2(32,32))
 	assert(g.menu == g.Menu.CLOSED)
 	g.press(Vector2(240,500))
 	g.release(Vector2(240,500))
@@ -274,7 +274,7 @@ func check_menu(g):
 	assert(g.fast)
 	var pos = g.balls[0].p
 	var paused = g.elapsed
-	g.press(Vector2(35,33))
+	g.press(Vector2(448,32))
 	assert(g.menu == g.Menu.PAUSE)
 	if g.DEV_MENU:
 		g.press(g.menu_button(3).get_center())
@@ -300,7 +300,7 @@ func check_menu(g):
 	assert(g.menu == g.Menu.PAUSE and FileAccess.file_exists(g.ROUND_FILE))
 	g.press(g.menu_button(0).get_center())
 	assert(g.menu == g.Menu.CLOSED and g.fast and g.balls[0].p == pos)
-	g.press(Vector2(35,33))
+	g.press(Vector2(448,32))
 	g.press(g.sound_button(1).get_center())
 	g.press(g.menu_button(2).get_center())
 	g.press(g.confirm_button(true).get_center())
@@ -375,7 +375,7 @@ func check_shake(g):
 	assert(g.shake_power==first)
 	for i in 10: g.hit(c,1)
 	assert(g.shake_power==g.SHAKE_LIMIT and g.board_offset().length()<=g.SHAKE_LIMIT)
-	g.press(Vector2(32,32))
+	g.press(Vector2(448,32))
 	assert(g.board_offset()==Vector2.ZERO)
 	g.press(g.shake_button().get_center())
 	g.press(g.menu_button(0).get_center())
