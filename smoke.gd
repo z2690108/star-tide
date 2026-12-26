@@ -6,7 +6,7 @@ const Balance = preload("res://balance/balance_config.gd")
 
 func _initialize():
 	# 暂停重开会删除存档，拒绝在已有本地记录的目录执行测试。
-	for path in ["user://star-round-v1.dat","user://record.cfg","user://sound.cfg"]:
+	for path in ["user://star-round-v1.dat","user://record.cfg","user://sound.cfg","user://view.cfg"]:
 		if FileAccess.file_exists(path):
 			push_error("请使用独立的空存档目录运行测试")
 			quit(1)
@@ -31,6 +31,7 @@ func _initialize():
 	check_volley(g)
 	check_generation(g)
 	check_traps(g)
+	check_shake(g)
 	g.reset()
 	assert(g.count == 1)
 	g.press(Vector2(240,500))
@@ -327,7 +328,9 @@ func check_traps(g):
 	g.add_block(Vector2i(1,5),7,g.COLUMN)
 	g.add_block(Vector2i(1,4),30,g.PLAIN)
 	g.add_block(Vector2i(2,5),1,g.FREEZE)
-	g.hit(c,12)
+	g.hit(c,11)
+	var projectile = g.make_ball(g.center(c)-Vector2(0,35),Vector2(0,500))
+	for i in 4: g.move_ball(projectile,g.STEP)
 	assert(g.blocks[Vector2i(1,4)].hp == 23 and g.blocks.size()==2)
 	assert(g.score == 260 and g.blasts.size()==2 and g.earned.is_empty())
 	assert(g.damage_marks[Vector2i(1,5)][0] == 7)
@@ -347,4 +350,35 @@ func check_traps(g):
 	g.save_round()
 	assert(g.restore_round() and g.blocks[c].initial_hp==3 and g.blocks[c].hp==2)
 	DirAccess.remove_absolute(g.ROUND_FILE)
+	g.reset()
+
+func check_shake(g):
+	g.reset()
+	g.blocks.clear()
+	var c = Vector2i(3,5)
+	g.add_block(c,12,g.PLAIN)
+	g.add_block(Vector2i(1,5),12,g.PLAIN)
+	var pos = g.center(c)
+	g.hit(c,1)
+	var first = g.shake_power
+	g.hit(c,1)
+	assert(g.shake_power > first and g.center(c)==pos)
+	g._physics_process(0.2)
+	assert(g.board_offset()==Vector2.ZERO)
+	g.hit(Vector2i(1,5),1)
+	assert(g.shake_power==first)
+	for i in 10: g.hit(c,1)
+	assert(g.shake_power==g.SHAKE_LIMIT and g.board_offset().length()<=g.SHAKE_LIMIT)
+	g.press(Vector2(32,32))
+	assert(g.board_offset()==Vector2.ZERO)
+	g.press(g.shake_button().get_center())
+	g.press(g.menu_button(0).get_center())
+	g.hit(Vector2i(1,5),1)
+	assert(not g.shake_enabled and g.board_offset()==Vector2.ZERO)
+	g.toggle_shake()
+	g.hit(Vector2i(1,5),1)
+	g.notification(g.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	g.hit(Vector2i(1,5),1)
+	assert(g.board_offset()==Vector2.ZERO)
+	g.notification(g.NOTIFICATION_APPLICATION_FOCUS_IN)
 	g.reset()

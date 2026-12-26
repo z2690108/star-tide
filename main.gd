@@ -37,6 +37,14 @@ var blasts = []
 var damage_marks = {}
 const BLAST_TIME = 0.38
 const MARK_TIME = 0.56
+const SHAKE_TIME = 0.16
+const SHAKE_LIMIT = 4.5
+const VIEW_SETTINGS = "user://view.cfg"
+var shake_enabled = true
+var view_active = true
+var shake_power = 0.0
+var shake_left = 0.0
+var shake_side = 1.0
 var count = 1
 var wave = 1
 var rows_spawned = 0
@@ -80,7 +88,46 @@ func layout():
 	if backdrop: backdrop.queue_redraw()
 	queue_redraw()
 
+func clear_shake():
+	shake_left = 0.0
+	shake_power = 0.0
+
+func _notification(what):
+	if what in [NOTIFICATION_APPLICATION_FOCUS_IN,NOTIFICATION_APPLICATION_RESUMED]:
+		view_active = true
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED]:
+		view_active = false
+		clear_shake()
+		queue_redraw()
+
+func toggle_shake():
+	shake_enabled = not shake_enabled
+	clear_shake()
+	var settings = ConfigFile.new()
+	settings.set_value("view","shake",shake_enabled)
+	settings.save(VIEW_SETTINGS)
+
+func kick(cell,hits,broken,direct):
+	if not shake_enabled or not view_active: return
+	# 同一帧只保留最强冲击。机关连锁合并，绝不叠加成大幅位移。
+	var power = 1.25+0.47*clampi(hits,0,5) if direct else 0.85
+	if broken: power += 1.8
+	if power >= shake_power*shake_left/SHAKE_TIME:
+		shake_power = minf(SHAKE_LIMIT,power)
+		shake_side = -1.0 if cell.x<3 else 1.0
+		shake_left = SHAKE_TIME
+
+func board_offset() -> Vector2:
+	if shake_left <= 0: return Vector2.ZERO
+	# 连续命中只更新包络强度，振动相位沿用游戏时钟，不消耗关卡随机数。
+	var phase = clock*94.0
+	var wobble = Vector2(shake_side*cos(phase),sin(phase)*0.8)
+	return wobble*shake_power*pow(shake_left/SHAKE_TIME,2)
+
 func _ready():
+	var view = ConfigFile.new()
+	if view.load(VIEW_SETTINGS) == OK:
+		shake_enabled = view.get_value("view","shake",true) == true
 	feedback = Feedback.new()
 	add_child(feedback)
 	backdrop = Node2D.new()
@@ -153,6 +200,7 @@ func finish_round():
 	if OS.has_feature("web"): save_round()
 
 func reset():
+	clear_shake()
 	menu = Menu.CLOSED
 	fast = false
 	shot_index = 0
@@ -230,7 +278,9 @@ func press_menu(p):
 				if sound_button(i).has_point(p):
 					feedback.toggle(i)
 					return
-			if menu_button(0).has_point(p):
+			if shake_button().has_point(p):
+				toggle_shake()
+			elif menu_button(0).has_point(p):
 				menu = Menu.CLOSED
 			elif menu_button(1).has_point(p):
 				# 原右上问号默认打开限时道具页。
@@ -259,6 +309,7 @@ func press(p):
 		queue_redraw()
 	elif p.y < 64:
 		if p.x < 82 and state != LOST:
+			clear_shake()
 			aiming = false
 			menu = Menu.PAUSE
 			queue_redraw()
@@ -324,6 +375,7 @@ func hit(cell,damage,direct=true,ball: Ball=null):
 		damage_marks[cell] = [applied+(prior[0] if prior else 0),0.0]
 	b.hp -= damage
 	if feedback:
+		kick(cell,b.get("hits",0),b.hp<=0,direct)
 		feedback.impact(b,48+64*cell.x,direct,ball.tone if ball else 0,ball.contacts if ball else 0)
 	if direct and ball: ball.contacts += 1
 	b.flash = 0.13
@@ -535,6 +587,7 @@ func advance():
 	for cell in blocks:
 		if center(cell).y-31 <= LIMIT:
 			state = LOST
+			clear_shake()
 			if OS.has_feature("web") and FileAccess.file_exists(ROUND_FILE):
 				DirAccess.remove_absolute(ROUND_FILE)
 			record_best()
@@ -548,6 +601,7 @@ func _physics_process(dt):
 	if menu != Menu.CLOSED or state == LOST: return
 	pad_flash = maxf(0,pad_flash-dt)
 	clock += dt
+	shake_left = maxf(0,shake_left-dt)
 	if clock >= sky_time:
 		sky_time = clock+0.125
 		if backdrop: backdrop.queue_redraw()
@@ -771,17 +825,26 @@ const INFO = {
 }
 
 func sound_button(i):
-	return Rect2(81+162*i,board_h/2-81,156,60)
+	return Rect2(81+100*i,board_h/2-81,99,60)
+
+func shake_button():
+	return Rect2(281,board_h/2-81,118,60)
 
 func sound_controls():
+	var toggle = shake_button()
+	var ink = ICE if shake_enabled else PALE
+	box(toggle.grow(-3),Color("101932"),Color(ink,0.5),14)
+	var pos = toggle.get_center()
+	label("画面震动",pos.x-10,pos.y+6,17,ink)
+	draw_circle(pos+Vector2(38,0),5,ink,shake_enabled,-1 if shake_enabled else 1.6,true)
 	for i in 2:
 		var rect = sound_button(i)
 		var p = rect.get_center()
 		var on = feedback.enabled[i]
 		var c = ICE if on else PALE
 		box(rect.grow(-3),Color("101932"),Color(c,0.5),14)
-		label("音乐" if i==0 else "音效",p.x+16,p.y+7,18,c)
-		draw_set_transform(p-Vector2(28,0))
+		label("音乐" if i==0 else "音效",p.x+15,p.y+6,17,c)
+		draw_set_transform(p-Vector2(22,0),0,Vector2(0.82,0.82))
 		match i:
 			0:
 				for x in [-9,6]:
@@ -809,7 +872,7 @@ func pause_panel(mid):
 	action_button(menu_button(0),"继续游戏",true)
 	action_button(menu_button(1),"帮助")
 	action_button(menu_button(2),"重新开始")
-	label("v1.4.0",240,mid+229,13,PALE)
+	label("v1.5.0",240,mid+229,13,PALE)
 
 func overlay():
 	var mid = board_h/2
@@ -855,9 +918,9 @@ func beam(a,b,c,fade):
 	draw_line(a,b,Color(c,0.75*fade),7*fade,true)
 	draw_line(a,b,Color(Color.WHITE,fade),2*fade,true)
 
-func draw_blasts():
+func draw_blasts(offset):
 	for blast in blasts:
-		var p = center(blast[0])
+		var p = center(blast[0])+offset
 		var kind = blast[1]
 		var c = COLORS[kind]
 		var t = blast[2]/BLAST_TIME
@@ -877,23 +940,28 @@ func draw_blasts():
 			beam(Vector2(lerpf(p.x,16,reach),p.y),Vector2(lerpf(p.x,464,reach),p.y),c,fade)
 		if kind in [COLUMN,CROSS]:
 			beam(Vector2(p.x,lerpf(p.y,LIMIT,reach)),Vector2(p.x,lerpf(p.y,drain_y(p.x),reach)),c,fade)
+
+func draw_damage_marks(offset):
 	for cell in damage_marks:
 		var mark = damage_marks[cell]
 		var t = mark[1]/MARK_TIME
-		var p = center(cell)
+		var p = center(cell)+offset
 		p.y = maxf(LIMIT+11,p.y-20-24*t)
 		var fade = 1.0-t*t
 		var text = "-%d"%mark[0]
-		label(text,p.x,p.y+1,17,Color(INK,fade))
+		draw_rect(Rect2(p.x-6*text.length(),p.y-15,12*text.length(),19),Color(INK,0.82*fade))
 		label(text,p.x,p.y,16,Color(Color.WHITE,fade))
 
 func _draw():
 	arena()
+	# 图标会重置画布变换，只给球场物件传绘制偏移，HUD、判定线和输入坐标不动。
+	var offset = board_offset()
+	draw_blasts(offset)
 	for cell in blocks:
 		var p = center(cell)
 		if state==RISE and not active(FREEZE): p.y -= smoothstep(0,0.32,timer)*64
-		brick(p,blocks[cell])
-	draw_blasts()
+		brick(p+offset,blocks[cell])
+	draw_damage_marks(offset)
 	if state==AIM: guide()
 	var tint = GOLD if active(POWER) else ICE
 	glow(ORIGIN,34,tint)
@@ -902,14 +970,14 @@ func _draw():
 	var trail_limit = 0 if balls.size()>64 else (2 if balls.size()>24 else 7)
 	for ball in balls:
 		for i in mini(trail_limit,ball.trail.size()):
-			draw_circle(ball.trail[i],radius*(1-i*0.12),Color(tint,0.5-i*0.065))
-		if trail_limit == 7: glow(ball.p,radius*2,tint)
-		elif trail_limit: draw_circle(ball.p,radius*1.5,Color(tint,0.22))
-		draw_circle(ball.p,radius,Color.WHITE)
+			draw_circle(ball.trail[i]+offset,radius*(1-i*0.12),Color(tint,0.5-i*0.065))
+		if trail_limit == 7: glow(ball.p+offset,radius*2,tint)
+		elif trail_limit: draw_circle(ball.p+offset,radius*1.5,Color(tint,0.22))
+		draw_circle(ball.p+offset,radius,Color.WHITE)
 	for fx in effects:
 		var u = fx[2]/0.42
 		for i in 12:
-			draw_circle(fx[0]+Vector2.RIGHT.rotated(i*PI/6)*(15+u*52),4*(1-u),fx[1])
+			draw_circle(fx[0]+offset+Vector2.RIGHT.rotated(i*PI/6)*(15+u*52),4*(1-u),fx[1])
 	if toast_time>0:
 		icon(toast,Vector2(184,60),11)
 	if menu != Menu.CLOSED or state==LOST: overlay()
