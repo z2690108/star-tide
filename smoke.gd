@@ -35,10 +35,10 @@ func _initialize():
 	g.reset()
 	assert(g.count == 1)
 	g.press(Vector2(240,500))
-	g.release(Vector2(240,80))
+	g.release(Vector2(240,80),g.aim_started_ms+150)
 	assert(g.state == g.AIM)
 	g.press(Vector2(240,500))
-	g.release(Vector2(240,500))
+	g.release(Vector2(240,500),g.aim_started_ms+150)
 	for i in 600:
 		g._physics_process(1.0/60)
 		if g.state == g.AIM: break
@@ -46,7 +46,7 @@ func _initialize():
 	assert(not g.blocks.has(Vector2i(3,4)))
 	assert(g.balls.is_empty())
 	g.press(Vector2(240,500))
-	g.release(Vector2(240,500))
+	g.release(Vector2(240,500),g.aim_started_ms+150)
 	for i in 10: g._physics_process(1.0/60)
 	assert(g.balls.size() >= 2 and g.wave == 2)
 	for i in 900: g._physics_process(1.0/60)
@@ -130,7 +130,7 @@ func _initialize():
 		for turn in 12:
 			var target = Vector2(randf_range(25,455),randf_range(165,720))
 			g.press(Vector2(240,target.y))
-			g.release(Vector2(240+(target.x-240)*0.55,target.y))
+			g.release(Vector2(240+(target.x-240)*0.55,target.y),g.aim_started_ms+150)
 			for tick in 1800:
 				g._physics_process(1.0/60)
 				if g.state == g.LOST or g.state == g.AIM: break
@@ -229,7 +229,7 @@ func check_volley(g):
 	assert(fx.voices.size() == 6)
 	g.level = {g.MIRROR:1,g.SPLIT:1}
 	g.press(Vector2(240,500))
-	g.release(Vector2(240,500))
+	g.release(Vector2(240,500),g.aim_started_ms+150)
 	g._physics_process(1.0/60)
 	assert(g.balls.size() == 2)
 	var ball = g.balls[0]
@@ -268,12 +268,15 @@ func check_menu(g):
 	g.press(Vector2(32,32))
 	assert(g.menu == g.Menu.CLOSED)
 	g.press(Vector2(240,500))
-	g.release(Vector2(240,500))
+	g.release(Vector2(240,500),g.aim_started_ms+150)
 	g._physics_process(1.0/60)
 	g.press(Vector2(240,500))
 	assert(g.fast)
 	var pos = g.balls[0].p
 	var paused = g.elapsed
+	g.press(Vector2(448,32))
+	g.press(Vector2(10,400))
+	assert(g.menu==g.Menu.CLOSED and g.fast and g.balls[0].p==pos)
 	g.press(Vector2(448,32))
 	assert(g.menu == g.Menu.PAUSE)
 	if g.DEV_MENU:
@@ -391,9 +394,24 @@ func check_shake(g):
 
 func check_aim(g):
 	g.reset()
+	for n in [0,15,1234567,9999999,10000000]:
+		g.score = n
+		assert(g.hud_score()==str(mini(n,9999999)) and g.score==n)
+	g.reset()
+	for ms in [0,80,149]:
+		g.press(Vector2(240,500))
+		g.release(Vector2(315,500),g.aim_started_ms+ms)
+		assert(g.state==g.AIM and not g.aiming and g.pending==0 and g.direction==Vector2.DOWN)
+	for panel in [g.Menu.PAUSE,g.Menu.DEVELOPER,g.Menu.HELP,g.Menu.RESTART]:
+		g.menu = panel
+		g.press(g.menu_bounds().position+Vector2(22,22))
+		assert(g.menu==panel)
+		g.press(Vector2(240,780))
+		g.release(Vector2(240,780),g.aim_started_ms+200)
+		assert(g.menu==g.Menu.CLOSED and not g.aiming and g.state==g.AIM)
 	for x in [119,361]:
 		g.press(Vector2(x,500))
-		g.release(Vector2(240,500))
+		g.release(Vector2(240,500),g.aim_started_ms+150)
 		assert(not g.aiming and g.state==g.AIM)
 	for x in [120,240,360]:
 		g.press(Vector2(x,500))
@@ -410,7 +428,7 @@ func check_aim(g):
 				assert(is_equal_approx(g.direction.angle_to(Vector2.DOWN),angle))
 		g.point_at(Vector2(x,400))
 		assert(g.cancel_hint and not g.cancel_ready)
-		g.release(Vector2(x,320))
+		g.release(Vector2(x,320),g.aim_started_ms+150)
 		assert(g.state==g.AIM and g.wave==1 and g.pending==0 and not g.aiming)
 	g.press(Vector2(230,500))
 	g.point_at(Vector2(250,300))
@@ -418,7 +436,7 @@ func check_aim(g):
 	g.point_at(Vector2(250,500))
 	assert(not g.cancel_ready)
 	var d = g.direction
-	g.release(Vector2(250,500))
+	g.release(Vector2(250,500),g.aim_started_ms+150)
 	assert(g.state==g.FLIGHT and g.direction==d and d.x>0)
 	g.notification(g.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	g.notification(g.NOTIFICATION_APPLICATION_FOCUS_IN)
@@ -426,6 +444,6 @@ func check_aim(g):
 	g.reset()
 	g.press(Vector2(240,500))
 	g.notification(g.NOTIFICATION_APPLICATION_FOCUS_OUT)
-	g.release(Vector2(240,500))
+	g.release(Vector2(240,500),g.aim_started_ms+150)
 	assert(g.state==g.AIM and not g.aiming)
 	g.notification(g.NOTIFICATION_APPLICATION_FOCUS_IN)

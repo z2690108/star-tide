@@ -74,6 +74,8 @@ const DEFAULT_CURVE = true
 var curved = DEFAULT_CURVE
 var learned = false
 var edge_hint = 0.0
+const MIN_HOLD_MS = 150
+var aim_started_ms = 0
 var aim_start = Vector2.ZERO
 var cancel_ready = false
 var cancel_hint = false
@@ -296,7 +298,20 @@ func menu_button(row):
 func confirm_button(restart):
 	return Rect2(85+160*int(restart),board_h/2+33,150,56)
 
+# 绘制和框外点按共用边界，二级页也直接回到原局。
+func menu_bounds():
+	var mid = board_h/2
+	match menu:
+		Menu.PAUSE: return Rect2(56,mid-248,368,566 if DEV_MENU else 496)
+		Menu.DEVELOPER: return Rect2(56,mid-200,368,434)
+		Menu.RESTART: return Rect2(56,mid-123,368,246)
+		Menu.HELP: return Rect2(24,mid-327,432,654)
+	return Rect2()
+
 func press_menu(p):
+	if not menu_bounds().has_point(p):
+		menu = Menu.CLOSED
+		return
 	match menu:
 		Menu.PAUSE:
 			for i in 2:
@@ -355,6 +370,7 @@ func press(p):
 			edge_hint = 1.4
 			return
 		edge_hint = 0.0
+		aim_started_ms = Time.get_ticks_msec()
 		aim_start = p
 		aiming = true
 		point_at(p)
@@ -378,10 +394,10 @@ func point_at(p):
 	direction = Vector2.DOWN.rotated(-signf(dx)*t*MAX_ANGLE)
 	guide_dirty = true
 
-func release(p):
+func release(p, now_ms=Time.get_ticks_msec()):
 	if not aiming: return
 	point_at(p)
-	if cancel_ready:
+	if cancel_ready or now_ms-aim_started_ms < MIN_HOLD_MS:
 		stop_aim()
 		return
 	aiming = false
@@ -839,10 +855,12 @@ func guide():
 			draw_circle(point,2.45,Color(ink,0.95 if aiming else 0.48))
 		draw_arc(path[1],radius,0,TAU,32,ink,2,true)
 
+func hud_score():
+	return str(mini(score,9999999))
+
 func arena():
-	var points = "%05d"%score
-	draw_string(FONT,Vector2(20,35),points,HORIZONTAL_ALIGNMENT_LEFT,-1,23)
-	var divider = 40+FONT.get_string_size(points,HORIZONTAL_ALIGNMENT_LEFT,-1,23).x
+	var divider = 136
+	draw_string(FONT,Vector2(20,35),hud_score(),HORIZONTAL_ALIGNMENT_RIGHT,96,23)
 	draw_line(Vector2(divider,17),Vector2(divider,37),Color(PALE,0.4),1.5)
 	draw_string(FONT,Vector2(divider+18,33),"第 %d 回合"%wave,HORIZONTAL_ALIGNMENT_LEFT,-1,17,ICE)
 	for x in [442,452]: draw_line(Vector2(x,18),Vector2(x,36),PALE,4)
@@ -917,7 +935,7 @@ func action_button(rect,caption,primary=false):
 	label(caption,center.x,center.y+7,20,INK if primary else Color.WHITE)
 
 func pause_panel(mid):
-	box(Rect2(56,mid-248,368,566 if DEV_MENU else 496),Color("101932"),Color("435581"),24)
+	box(menu_bounds(),Color("101932"),Color("435581"),24)
 	for x in [235,245]:
 		draw_line(Vector2(x,mid-213),Vector2(x,mid-191),ICE,5)
 	label("已暂停",240,mid-148,30)
@@ -941,7 +959,7 @@ func overlay():
 		label("再来一局",240,mid+102,22,INK)
 		return
 	if menu == Menu.DEVELOPER:
-		box(Rect2(56,mid-200,368,434),Color("101932"),Color("435581"),24)
+		box(menu_bounds(),Color("101932"),Color("435581"),24)
 		label("开发者",240,mid-141,28)
 		label("瞄准灵敏度曲线",240,mid-94,19,ICE)
 		label("中间更精细，向两侧逐渐加速" if curved else "滑动距离与角度成正比",240,mid-44,16,PALE)
@@ -953,13 +971,13 @@ func overlay():
 		pause_panel(mid)
 		return
 	if menu == Menu.RESTART:
-		box(Rect2(56,mid-123,368,246),Color("101932"),Color("435581"),24)
+		box(menu_bounds(),Color("101932"),Color("435581"),24)
 		label("重新开始？",240,mid-56,28)
 		label("本局进度将被清除",240,mid-12,18,PALE)
 		action_button(confirm_button(false),"取消")
 		action_button(confirm_button(true),"确认重开",true)
 		return
-	box(Rect2(24,mid-327,432,654),Color("101932"),Color("435581"),20)
+	box(menu_bounds(),Color("101932"),Color("435581"),20)
 	label("击碎获得 · 本局永久" if page==0 else "触碰获得 · 回合叠加",240,mid-274,23,ICE)
 	label("中央按住，左右滑动瞄准，松开发射，上滑取消" if page==0 else "下回合生效 · 飞行时轻触切换三倍速",240,mid-235,16,PALE)
 	var y = mid-192
