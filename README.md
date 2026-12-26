@@ -59,4 +59,8 @@ python3 serve.py
 
 打开 http://localhost:3000/ 。Orbit.otf 为 Noto Sans CJK SC Bold 字体子集，授权见 FONT-LICENSE.txt。新增文字需更新字体子集。
 
-版本记录见 [CHANGELOG.md](CHANGELOG.md)，跨对话交接见 [PROJECT.md](PROJECT.md)。
+## 项目交接与开发记录
+
+新对话从 [维护约定](AGENTS.md) 和 [项目现状](PROJECT.md) 开始。按 [需求池](BACKLOG.md) 查进度，按 [路线与版本规则](ROADMAP.md) 选择版本。历史发布见 [CHANGELOG.md](CHANGELOG.md)。
+
+设计资料包括 [体验原则](DESIGN.md)、[美术与画面震动](ART.md)、[声音与旋律](AUDIO.md) 和 [数值调参](BALANCE.md)。标为待开发的内容尚未上线。
