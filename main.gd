@@ -697,7 +697,7 @@ func overlay():
 		label(INFO[k],245,y+6,17)
 		if page==1: label(str(DURATION[k]),404,y+6,16,GOLD)
 		y += 43 if page==0 else 51
-	label("v1.3.0-rc3",240,mid+235,13,PALE)
+	label("v1.3.0-rc4",240,mid+235,13,PALE)
 	label("<",84,mid+285,25,ICE)
 	label("继续",240,mid+285,22)
 	label(">",396,mid+285,25,ICE)
