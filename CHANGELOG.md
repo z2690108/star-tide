@@ -1,5 +1,9 @@
 # 星潮版本记录
 
+## v1.4.0 验收
+
+- ST-001 碰撞旋律与 ST-008 暂停菜单验收通过。
+
 ## v1.4.0 · ST-008 暂停菜单与 ST-001 碰撞旋律
 
 - [源码 637c30e](https://github.com/z2690108/star-tide/tree/v1.4.0) · [网页 f69978a](https://github.com/z2690108/star-tide/tree/web-v1.4.0)
