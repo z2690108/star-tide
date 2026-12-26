@@ -200,7 +200,7 @@ func _input(e):
 func press(p):
 	if feedback: feedback.unlock()
 	if help:
-		for i in 3:
+		for i in 2:
 			if sound_button(i).has_point(p):
 				if feedback: feedback.toggle(i)
 				queue_redraw()
@@ -688,15 +688,14 @@ const INFO = {
 }
 
 func sound_button(i):
-	return Rect2(38+140*i,board_h/2-397,124,54)
+	return Rect2(38+210*i,board_h/2-397,194,54)
 
 func sound_controls():
-	for i in 3:
+	for i in 2:
 		var rect = sound_button(i)
 		var p = rect.get_center()
-		var available = i != 2 or feedback.can_vibrate
-		var on = available and feedback.enabled[i]
-		var c = ICE if on else (PALE if available else Color("596681"))
+		var on = feedback.enabled[i]
+		var c = ICE if on else PALE
 		box(rect.grow(-3),Color("101932"),Color(c,0.5),14)
 		draw_set_transform(p)
 		match i:
@@ -708,10 +707,6 @@ func sound_controls():
 			1:
 				draw_colored_polygon(PackedVector2Array([Vector2(-13,-4),Vector2(-8,-4),Vector2(-1,-10),Vector2(-1,10),Vector2(-8,4),Vector2(-13,4)]),c)
 				for r in [7,12]: draw_arc(Vector2.ZERO,r,-0.9,0.9,16,c,2,true)
-			2:
-				draw_rect(Rect2(-6,-11,12,22),c,false,2)
-				for side in [-1,1]:
-					for x in [10,14]: draw_line(Vector2(side*x,-6),Vector2(side*x,6),c,1.8,true)
 		if not on: draw_line(Vector2(-16,14),Vector2(16,-14),c,2.5,true)
 		draw_set_transform(Vector2.ZERO)
 
@@ -740,7 +735,7 @@ func overlay():
 		label(INFO[k],245,y+6,17)
 		if page==1: label(str(DURATION[k]),404,y+6,16,GOLD)
 		y += 43 if page==0 else 51
-	label("v1.3.0-rc5",240,mid+235,13,PALE)
+	label("v1.3.0-rc6",240,mid+235,13,PALE)
 	label("<",84,mid+285,25,ICE)
 	label("继续",240,mid+285,22)
 	label(">",396,mid+285,25,ICE)

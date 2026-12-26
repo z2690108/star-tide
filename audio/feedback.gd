@@ -6,9 +6,7 @@ const WOOD = preload("res://audio/wood.wav")
 const SHATTER = preload("res://audio/break.wav")
 const STEPS = [0,2,4,7,9,12]
 const SETTINGS = "user://sound.cfg"
-var enabled = [true,true,true]
-var can_vibrate = false
-var haptics
+var enabled = [true,true]
 var music = AudioStreamPlayer.new()
 var voices: Array[AudioStreamPlayer2D] = []
 var rng = RandomNumberGenerator.new()
@@ -16,7 +14,6 @@ var unlocked = false
 var next_hit = 0
 var next_break = 0
 var next_wall = 0
-var next_buzz = 0
 
 func _ready():
 	add_child(music)
@@ -29,14 +26,9 @@ func _ready():
 		player.panning_strength = 0.4
 		add_child(player)
 		voices.append(player)
-	if OS.has_feature("web"):
-		haptics = JavaScriptBridge.get_interface("starTideHaptics")
-		can_vibrate = haptics != null and haptics.supported
-	else:
-		can_vibrate = OS.has_feature("mobile")
 	var settings = ConfigFile.new()
 	if settings.load(SETTINGS) == OK:
-		for i in 3: enabled[i] = settings.get_value("enabled",str(i),true) == true
+		for i in enabled.size(): enabled[i] = settings.get_value("enabled",str(i),true) == true
 
 func unlock():
 	if unlocked or DisplayServer.get_name() == "headless": return
@@ -44,7 +36,6 @@ func unlock():
 	if enabled[0]: music.play()
 
 func toggle(i):
-	if i == 2 and not can_vibrate: return
 	enabled[i] = not enabled[i]
 	if i == 0:
 		if enabled[0]: music.play()
@@ -53,10 +44,8 @@ func toggle(i):
 		if enabled[1]: sound(WOOD,240,1.0,-3)
 		else:
 			for player in voices: player.stop()
-	elif enabled[2]:
-		pulse(2)
 	var settings = ConfigFile.new()
-	for index in 3: settings.set_value("enabled",str(index),enabled[index])
+	for index in enabled.size(): settings.set_value("enabled",str(index),enabled[index])
 	settings.save(SETTINGS)
 
 func sound(clip,x,pitch,db):
@@ -71,20 +60,8 @@ func sound(clip,x,pitch,db):
 		player.play()
 		return
 
-func pulse(step,broken=false):
-	if not can_vibrate or not enabled[2]: return
-	var now = Time.get_ticks_msec()
-	if now < next_buzz: return
-	next_buzz = now+120
-	# 浏览器只支持脉冲时长，原生设备另请求振幅。平台可能忽略请求。
-	if haptics != null:
-		haptics.pulse(8+step*4,broken)
-	else:
-		Input.vibrate_handheld(8+step*4,0.2+step*0.14)
-
 func launch():
 	sound(LAUNCH,240,1.0,-2)
-	pulse(0)
 
 func wall(x):
 	var now = Time.get_ticks_msec()
@@ -103,6 +80,3 @@ func impact(block,x,direct):
 	if block.hp <= 0 and now >= next_break:
 		next_break = now+95
 		sound(SHATTER,x,1.0,-3)
-		pulse(step,true)
-	elif direct:
-		pulse(step)

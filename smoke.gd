@@ -181,6 +181,7 @@ func check_generation(g):
 
 func check_audio():
 	var sound = preload("res://audio/feedback.gd").new()
+	assert(sound.enabled == [true,true])
 	assert(sound.MUSIC.loop and sound.MUSIC.get_length() > 20)
 	assert(sound.LAUNCH.get_length() > 0 and sound.WOOD.get_length() > 0 and sound.SHATTER.get_length() > 0)
 	var first = {"hp":20}
