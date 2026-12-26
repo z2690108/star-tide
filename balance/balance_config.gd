@@ -4,7 +4,7 @@ extends RefCounted
 # 平均 HP = 初值 + 系数 × (补行序号 - 1)^指数
 const BASE_HP = 1.5
 const HP_SCALE = 0.26
-const EXPONENT = 1.27
+const EXPONENT = 1.30
 const SPREAD = 0.30
 # Logistic 密度，最多五块，给一个特殊格和一个空位留空间。
 const MIN_BRICKS = 2.0
