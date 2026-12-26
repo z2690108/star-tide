@@ -4,6 +4,7 @@
 
 - 目标为 high 第 100 轮存活率低于 40%。仅将配置 EXPONENT 从 1.27 调至 1.30，暂停页更新版本。固定样本由 4/8 降至 2/8，另 24 局存活 7 局。详见 BALANCE.md。
 - 隔离回归通过，6 组收球、3 局恢复通过。干净 Web 导出和 Chromium 模拟触控确认暂停页、继续与发射。未复测 iPhone 长局。
+- [源码 0e6097e](https://github.com/z2690108/star-tide/tree/v1.3.0-rc7) · [网页 1cd90bb](https://github.com/z2690108/star-tide/tree/web-v1.3.0-rc7)
 - 同步 ST-003 的 300 轮工作流，保留原有策略、样本和统计口径。
 
 ## ST-003 · 延长策略存活率测试

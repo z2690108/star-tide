@@ -1,16 +1,16 @@
-# 星潮开发交接 · v1.3.0-rc6 公开测试版
+# 星潮开发交接 · v1.3.0-rc7 公开测试版
 
 《星潮》是 Godot 4.7.2 开发的单手竖屏宇宙弹球，当前只有无限休闲模式。主要设备为 iPhone，重点复测 Chrome 和 Safari，同时支持 Windows 鼠标。[公开试玩](https://z2690108.github.io/star-tide/) · [源码仓库](https://github.com/z2690108/star-tide) · [维护约定](AGENTS.md) · [需求池](BACKLOG.md)
 
 ## 新对话先看这里
 
-ST-006 已验收。ST-003 在 st-003-ci 分支完成，核心提交 `a7bd08c` 已通过 [首次 GitHub 检查](https://github.com/z2690108/star-tide/actions/runs/51956285733)，[PR #1](https://github.com/z2690108/star-tide/pull/1) 已扩展至 300 轮，[300 轮验证通过](https://github.com/z2690108/star-tide/actions/runs/51957189492)。ST-007 提高血量成长指数至 1.30，high 第 100 轮从 4/8 降至 2/8，另测 7/24。rc7 待核对线上版本和真机反馈。交接文档更新后 main 会领先游戏标签。新对话以最新仓库状态为准，先读维护约定与需求池。只要求接手时先汇报，收到开发指令后按编号执行。
+ST-006 已验收。ST-003 经 st-003-ci 分支开发，核心提交 `a7bd08c` 已通过 [首次 GitHub 检查](https://github.com/z2690108/star-tide/actions/runs/51956285733)，[PR #1](https://github.com/z2690108/star-tide/pull/1) 已扩展至 300 轮，[300 轮验证通过](https://github.com/z2690108/star-tide/actions/runs/51957189492)。ST-007 提高血量成长指数至 1.30，high 第 100 轮从 4/8 降至 2/8，另测 7/24。rc7 待试玩，重点观察第 50–100 轮积压与加速稳定性。交接文档更新后 main 会领先游戏标签。新对话以最新仓库状态为准，先读维护约定与需求池。只要求接手时先汇报，收到开发指令后按编号执行。
 
 | 核对项 | 本次交接基线 |
 |---|---|
-| 公开测试版 | [v1.3.0-rc6](https://github.com/z2690108/star-tide/tree/v1.3.0-rc6) 源码 `e587a2d`，暂停页显示完整版本 |
-| 网页构建 | [web-v1.3.0-rc6](https://github.com/z2690108/star-tide/tree/web-v1.3.0-rc6) 对应 gh-pages `65d83d5` |
-| 已核对的线上 index.pck SHA-256 | `f9b98789ce42715b6f4facbcb792030e39f02a0e93612d5f675ac6cd66bff6af` |
+| 公开测试版 | [v1.3.0-rc7](https://github.com/z2690108/star-tide/tree/v1.3.0-rc7) 源码 `0e6097e`，暂停页显示完整版本 |
+| 网页构建 | [web-v1.3.0-rc7](https://github.com/z2690108/star-tide/tree/web-v1.3.0-rc7) 对应 gh-pages `1cd90bb` |
+| rc7 发布包 index.pck SHA-256 | `cde5d3b7e36e287947d7ea0cc8897eb5a90246e849d3821b51ce936884890e86` |
 | 上一正式版 | v1.2.0。rc1 仅作过临时预览，公开测试从 rc2 开始 |
 | 最近完成 | ST-002 版本规范已落实。ST-006 已验收，已移除设备马达振动和第三个开关，保留音乐与音效 |
 
