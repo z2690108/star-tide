@@ -44,6 +44,7 @@ var page = 0
 var score = 0
 var best = 0
 var pending = 0
+var shot_index = 0
 var delay = 0.0
 var timer = 0.0
 var elapsed = 0.0
@@ -239,6 +240,7 @@ func release(p):
 	point_at(p)
 	aiming = false
 	if p.y <= LIMIT: return
+	shot_index = 0
 	if feedback: feedback.launch()
 	state = FLIGHT
 	timer = 0
@@ -264,13 +266,15 @@ func collect(cell):
 	toast_time = 0.85
 	earned[b.kind] = earned.get(b.kind,0)+DURATION.get(b.kind,1)
 
-func hit(cell,damage,direct=true):
+func hit(cell,damage,direct=true,ball: Ball=null):
 	if not blocks.has(cell): return
 	var b = blocks[cell]
 	if b.kind in DURATION: return
 	score += mini(b.hp,damage)*10
 	b.hp -= damage
-	if feedback: feedback.impact(b,48+64*cell.x,direct)
+	if feedback:
+		feedback.impact(b,48+64*cell.x,direct,ball.tone if ball else 0,ball.contacts if ball else 0)
+	if direct and ball: ball.contacts += 1
 	b.flash = 0.13
 	if b.hp > 0: return
 	if b.kind != PLAIN and b.kind not in TRAPS:
@@ -298,6 +302,8 @@ class Ball:
 	var inside: Dictionary = {}
 	var split: bool
 	var used := false
+	var tone := 0
+	var contacts := 0
 
 func make_ball(p: Vector2,v: Vector2) -> Ball:
 	var ball = Ball.new()
@@ -305,6 +311,13 @@ func make_ball(p: Vector2,v: Vector2) -> Ball:
 	ball.v = v
 	ball.pierce_left = 3 if active(PIERCE) else 0
 	ball.split = active(SPLIT)
+	return ball
+
+# 实弹才分配音级，预览和分裂不消耗下一颗主球的编号。
+func launch_ball(track):
+	var ball = make_ball(ORIGIN,track*LAUNCH)
+	ball.tone = (wave-1+shot_index*2+int(shot_index/5))%5
+	shot_index += 1
 	return ball
 
 func tracks():
@@ -319,6 +332,7 @@ func split_ball(ball,p,v):
 	ball.split = false
 	for angle in [-0.48,0.48]:
 		var child = make_ball(p,v.rotated(angle))
+		child.tone = (ball.tone+(1 if angle<0 else 3))%5
 		child.split = false
 		child.used = ball.used
 		child.inside = ball.inside.duplicate()
@@ -381,7 +395,7 @@ func move_ball(ball: Ball,dt: float,preview=false) -> bool:
 				ball.pierce_left -= 1
 				ball.inside[cell] = true
 				if not preview:
-					hit(cell,damage())
+					hit(cell,damage(),true,ball)
 					split_ball(ball,p,v)
 				continue
 			var n = push.normalized()
@@ -392,7 +406,7 @@ func move_ball(ball: Ball,dt: float,preview=false) -> bool:
 				ball.p = p
 				return true
 			v += n*(maxf(145,-incoming*rebound)-incoming)
-			hit(cell,damage())
+			hit(cell,damage(),true,ball)
 			split_ball(ball,p,v)
 	# One return per ball. A child inherits the parent's spent return.
 	if not ball.used and active(PAD) and absf(p.x-240)<=22.4*level[PAD] and v.y>0 and p.y+radius>=board_h-57:
@@ -492,7 +506,7 @@ func _physics_process(dt):
 			timer += dt
 			delay -= dt
 			if pending > 0 and delay <= 0:
-				for track in tracks(): balls.append(make_ball(ORIGIN,track*LAUNCH))
+				for track in tracks(): balls.append(launch_ball(track))
 				pending -= 1
 				delay = 0.095
 			# 只处理本步开始时的球，分裂子球下一步再动。按原顺序压紧存活球。

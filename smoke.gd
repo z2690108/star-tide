@@ -19,7 +19,10 @@ func _initialize():
 		preload("res://balance/simulator.gd").run(g,trials,turns,offset)
 		quit()
 		return
+	# 等场景进入树并创建真实声音节点，再检查声部与菜单。
+	await process_frame
 	check_audio()
+	check_volley(g)
 	check_generation(g)
 	g.reset()
 	assert(g.count == 1)
@@ -216,3 +219,39 @@ func check_search(g):
 	assert(g.blocks == blocks and g.state == g.AIM and g.score == 0 and g.wave == 2)
 	assert(g.level == {g.CRIT:10} and g.earned.is_empty() and g.balls.is_empty())
 	assert(target.y > g.LIMIT and target.y < g.board_h-36)
+
+func check_volley(g):
+	g.reset()
+	var fx = g.feedback
+	assert(fx.voices.size() == 6)
+	g.level = {g.MIRROR:1,g.SPLIT:1}
+	g.press(Vector2(240,500))
+	g.release(Vector2(240,500))
+	g._physics_process(1.0/60)
+	assert(g.balls.size() == 2)
+	var ball = g.balls[0]
+	assert(ball.tone != g.balls[1].tone)
+	g.split_ball(ball,ball.p,ball.v)
+	assert(g.balls.size() == 4 and g.balls[2].tone != g.balls[3].tone)
+	assert(g.balls[2].tone != ball.tone and g.balls[3].tone != ball.tone)
+	var cell = Vector2i(1,6)
+	g.hit(cell,1,true,ball)
+	g.hit(Vector2i(5,6),1,true,ball)
+	assert(ball.contacts == 2 and g.balls[1].contacts == 0)
+	g.shot_index = 0
+	var new_notes = []
+	for i in 5:
+		var note = fx.note_for(g.launch_ball(Vector2.DOWN).tone,0,0)
+		assert(note not in new_notes)
+		new_notes.append(note)
+	assert(fx.note_for(0,0,0) < fx.note_for(0,0,5))
+	for i in 24:
+		var note = fx.note_for(3,i,5)
+		assert(note != fx.last_note and note >= 0 and note < fx.TONES.size())
+		fx.last_note = note
+	fx.enabled[1] = false
+	var last = fx.last_note
+	fx.impact({"hp":2},240,true)
+	assert(fx.last_note == last)
+	fx.enabled[1] = true
+	g.reset()

@@ -4,7 +4,10 @@ const MUSIC = preload("res://audio/moon.ogg")
 const LAUNCH = preload("res://audio/launch.wav")
 const WOOD = preload("res://audio/wood.wav")
 const SHATTER = preload("res://audio/break.wav")
-const STEPS = [0,2,4,7,9,12]
+# 木击采样的主要共振约 289 Hz。用五声音阶限定音域，保留轻微音色偏移。
+const TONES = [261.63,293.66,349.23,392.00,440.00,523.25,587.33]
+const MAX_HITS = 5
+var last_note = -1
 const SETTINGS = "user://sound.cfg"
 var enabled = [true,true]
 var music = AudioStreamPlayer.new()
@@ -48,19 +51,24 @@ func toggle(i):
 	for index in enabled.size(): settings.set_value("enabled",str(index),enabled[index])
 	settings.save(SETTINGS)
 
-func sound(clip,x,pitch,db):
-	if not unlocked or not enabled[1]: return
+func sound(clip,x,pitch,db) -> bool:
+	if not unlocked or not enabled[1]: return false
 	# 声部有上限，满载时跳过，不截断旧音尾。独立随机源不消耗关卡随机数。
-	for player in voices:
+	# 最后一个声部只给碎裂声，避免连击占满所有通道。
+	for i in voices.size():
+		if i == voices.size()-1 and clip != SHATTER: break
+		var player = voices[i]
 		if player.playing: continue
 		player.stream = clip
 		player.position = Vector2(x+rng.randf_range(-12,12),400)
 		player.pitch_scale = pitch*rng.randf_range(0.988,1.012)
 		player.volume_db = db+rng.randf_range(-0.65,0.65)
 		player.play()
-		return
+		return true
+	return false
 
 func launch():
+	last_note = -1
 	sound(LAUNCH,240,1.0,-2)
 
 func wall(x):
@@ -69,14 +77,23 @@ func wall(x):
 	next_wall = now+130
 	sound(WOOD,x,0.65,-11)
 
-func impact(block,x,direct):
-	var step = clampi(block.get("hits",0),0,STEPS.size()-1)
-	if direct: block.hits = mini(step+1,STEPS.size()-1)
-	if not unlocked: return
+func note_for(tone,contacts,step):
+	# 同球跨砖上下往返，同砖连击最多再抬两级。仅避开实际播出的上一音。
+	var phase = (tone+contacts)%8
+	var note = mini(phase,8-phase)+mini(2,(step+1)/2)
+	if note == last_note:
+		note += 1 if note < TONES.size()-1 else -1
+	return note
+
+func impact(block,x,direct,tone=0,contacts=0):
+	var step = clampi(block.get("hits",0),0,MAX_HITS)
+	if direct: block.hits = mini(step+1,MAX_HITS)
+	if not unlocked or not enabled[1]: return
 	var now = Time.get_ticks_msec()
 	if direct and now >= next_hit:
-		next_hit = now+48
-		sound(WOOD,x,pow(2.0,(STEPS[step]-3)/12.0),-3+step*0.25)
+		var note = note_for(tone,contacts,step)
+		if sound(WOOD,x,TONES[note]/289.0,-4+step*0.32):
+			last_note = note
+			next_hit = now+48
 	if block.hp <= 0 and now >= next_break:
-		next_break = now+95
-		sound(SHATTER,x,1.0,-3)
+		if sound(SHATTER,x,1.0,-3): next_break = now+95
