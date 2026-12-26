@@ -1,8 +1,15 @@
 extends SceneTree
 
+const Balance = preload("res://balance.gd")
+
 func _initialize():
 	var g = load("res://main.tscn").instantiate()
 	root.add_child(g)
+	if "--balance" in OS.get_cmdline_user_args():
+		simulate_balance(g)
+		quit()
+		return
+	check_generation(g)
 	g.reset()
 	assert(g.count == 1)
 	g.press(Vector2(240,500))
@@ -24,6 +31,8 @@ func _initialize():
 	assert(g.wave == 3 and g.balls.is_empty())
 	g.reset()
 	# Permanent upgrades and timed pickups settle together after the volley.
+	g.add_block(Vector2i(1,5),1,g.PAD)
+	g.add_block(Vector2i(5,7),1,g.POWER)
 	g.hit(Vector2i(1,5),1)
 	g.hit(Vector2i(3,5),1)
 	assert(g.count==1 and not g.active(g.PAD))
@@ -63,7 +72,7 @@ func _initialize():
 	assert(g.balls.size()==2 and not g.balls[0].split)
 	g.advance()
 	g.advance()
-	assert(g.blocks.has(tile) and not g.active(g.FREEZE))
+	assert(g.blocks.has(tile) and not g.active(g.FREEZE) and g.rows_spawned == 0)
 	g.reset()
 	g.blocks.clear()
 	g.add_block(tile,1,g.CROSS)
@@ -116,3 +125,68 @@ func _initialize():
 			assert(g.wave == turn+2)
 	print("PASS")
 	quit()
+
+func check_generation(g):
+	assert(Balance.CURVE[0][0] == 1)
+	var last = [0, 0, 1, 1]
+	for point in Balance.CURVE:
+		assert(point[0] > last[0] and point[1] >= maxf(1,last[1]) and point[1] <= 5)
+		assert(point[2] >= last[2] and point[3] >= maxi(point[2],last[3]))
+		assert(Balance.profile(point[0]).is_equal_approx(Vector3(point[1],point[2],point[3])))
+		last = point
+	assert(Balance.TAIL_MAX >= Balance.TAIL_MIN and Balance.TAIL_MIN >= 0)
+	assert(Balance.REWARD_HP_STEP > 0 and Balance.REWARD_HP_CAP >= 1)
+	assert(Balance.WEIGHTS.size() == 4 and Balance.WEIGHTS.min() >= 0 and Balance.WEIGHTS.max() > 0)
+	assert(not Balance.REWARDS.is_empty())
+	seed(321)
+	g.reset()
+	assert(g.blocks.size() == Balance.OPENING.size()+1)
+	assert(g.blocks[Vector2i(3,5)].kind == g.EXTRA)
+	for row in range(1,201):
+		g.blocks.clear()
+		g.spawn_row(row)
+		var stats = Balance.profile(row)
+		var slot = Balance.REWARDS[(row-1)%Balance.REWARDS.size()]
+		assert(slot in [0,1,2])
+		var plain = 0
+		for cell in g.blocks:
+			assert(cell.y == 8 and cell.x in range(7))
+			var b = g.blocks[cell]
+			if b.kind == g.PLAIN:
+				plain += 1
+				assert(b.hp >= roundi(stats.y) and b.hp <= roundi(stats.z))
+			else:
+				assert((slot == 1) == (b.kind == g.EXTRA))
+				assert(b.hp >= 1 and b.hp <= Balance.REWARD_HP_CAP)
+		assert(plain in [floori(stats.x),ceili(stats.x)])
+		assert(g.blocks.size() <= 6 and g.blocks.size()-plain == int(slot != 0))
+
+# Fixed policy for comparing configurations, independent of the player's record.
+func simulate_balance(g):
+	print("trial turns balls bricks hp lost")
+	for i in 16:
+		seed(1000+i)
+		g.reset()
+		while g.wave <= 45 and g.state!=g.LOST:
+			var best=9999
+			var target=Vector2(240,500)
+			for c in g.blocks:
+				var b=g.blocks[c]
+				if b.kind in g.DURATION: continue
+				var cost=c.y*10+abs(c.x-3)-(15 if b.kind==g.EXTRA else 0)
+				if cost<best:
+					best=cost
+					target=g.center(c)
+			g.press(target)
+			g.release(target)
+			for j in 2400:
+				g._physics_process(1.0/60)
+				if g.state==g.AIM or g.state==g.LOST: break
+			assert(g.state==g.AIM or g.state==g.LOST)
+		var hp = 0
+		var bricks = 0
+		for b in g.blocks.values():
+			if b.kind == g.PLAIN:
+				hp += b.hp
+				bricks += 1
+		print(i," ",g.wave-1," ",g.count," ",bricks," ",hp," ",g.state==g.LOST)

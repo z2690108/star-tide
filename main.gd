@@ -1,5 +1,6 @@
 extends Node2D
 
+const Balance = preload("res://balance.gd")
 const ICE = Color("61ffdb")
 const GOLD = Color("ffcc65")
 const LILAC = Color("cf9aff")
@@ -29,7 +30,7 @@ var balls = []
 var effects = []
 var count = 1
 var wave = 1
-var rows_spawned = 1
+var rows_spawned = 0
 var board_h = 840.0
 var radius = 7.0
 var gravity = GRAVITY
@@ -74,7 +75,7 @@ func reset():
 	effects.clear()
 	count = 1
 	wave = 1
-	rows_spawned = 1
+	rows_spawned = 0
 	score = 0
 	level.clear()
 	earned.clear()
@@ -85,8 +86,9 @@ func reset():
 	aiming = false
 	toast_time = 0
 	timer = 0
-	for entry in [[1,5,1,PAD],[3,5,1,1],[5,5,1,MIRROR],[0,6,1,SPLIT],[2,6,2,0],[4,6,1,3],[6,6,1,0],[1,7,2,0],[3,7,1,0],[5,7,1,POWER],[0,8,2,0],[2,8,1,0],[4,8,2,0],[6,8,1,0]]:
-		add_block(Vector2i(entry[0],entry[1]),entry[2],entry[3])
+	add_block(Vector2i(3,5),1,EXTRA)
+	for entry in Balance.OPENING:
+		add_block(Vector2i(entry[0],entry[1]),entry[2],PLAIN)
 
 # Geometry is generated once per brick. Rising moves the cell without
 # changing its outline, collision normals or the position of its number.
@@ -303,16 +305,35 @@ func settle():
 	earned.clear()
 	refresh_stats()
 
-func reward_for(turn):
-	if turn%2 == 0: return EXTRA
-	var roll = randf()
-	var pool = [EXTRA,NOVA]
-	if roll >= 0.95: pool = [MIRROR,FLOAT,GIANT]
-	elif roll >= 0.75: pool = [PIERCE,SPLIT,CRIT,ATTACK,CROSS]
-	elif roll >= 0.45: pool = [SIZE,PAD,POWER,SPRING,FREEZE,ROW,COLUMN]
-	for kind in CAPS:
-		if level.get(kind,0)>=CAPS[kind]: pool.erase(kind)
-	return pool.pick_random()
+func reward_for(row):
+	var slot = Balance.REWARDS[(row-1) % Balance.REWARDS.size()]
+	if slot == 0: return PLAIN
+	if slot == 1: return EXTRA
+	var pools = [TRAPS, [SIZE,PAD,POWER,SPRING,FREEZE], [PIERCE,SPLIT,CRIT,ATTACK], [MIRROR,FLOAT,GIANT]]
+	var total = 0
+	for weight in Balance.WEIGHTS: total += weight
+	var roll = randi_range(0,total-1)
+	for i in pools.size():
+		roll -= Balance.WEIGHTS[i]
+		if roll >= 0: continue
+		var pool = pools[i].duplicate()
+		for kind in CAPS:
+			if level.get(kind,0)>=CAPS[kind]: pool.erase(kind)
+		return pool.pick_random()
+	return PLAIN
+
+func spawn_row(row):
+	var slots = range(7)
+	slots.shuffle()
+	var stats = Balance.profile(row)
+	# 小数密度按概率取整，避免跨节点突然多出整列，始终留一条空隙。
+	var bricks = clampi(floori(stats.x+randf()),1,5)
+	for i in bricks:
+		add_block(Vector2i(slots[i],8),randi_range(roundi(stats.y),roundi(stats.z)),PLAIN)
+	var reward = reward_for(row)
+	if reward != PLAIN:
+		var hp = mini(Balance.REWARD_HP_CAP,1+floori(float(row)/Balance.REWARD_HP_STEP))
+		add_block(Vector2i(slots[bricks],8),1 if reward in DURATION else hp,reward)
 
 func advance():
 	var frozen = active(FREEZE)
@@ -335,15 +356,9 @@ func advance():
 				save.set_value("game","best",best)
 				save.save("user://record.cfg")
 			return
-	var slots = range(7)
-	slots.shuffle()
+	# 冻结仅推进回合计数，不能跳过奖励或提前提高难度。
 	rows_spawned += 1
-	var reward = reward_for(rows_spawned)
-	for i in range(mini(5,3+wave/10)):
-		var hp = randi_range(1,2+int(wave*0.52))
-		var kind = reward if i==0 else PLAIN
-		if i==1 and rows_spawned%10==0: kind = [SPLIT,PIERCE,ATTACK,MIRROR].pick_random()
-		add_block(Vector2i(slots[i],8),mini(hp,1+wave/6) if kind else hp,kind)
+	spawn_row(rows_spawned)
 	state = AIM
 
 func _physics_process(dt):
