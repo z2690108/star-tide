@@ -51,7 +51,8 @@ var elapsed = 0.0
 var clock = 0.0
 var aiming = false
 var fast = false
-var help = false
+enum Menu { CLOSED, PAUSE, HELP, RESTART }
+var menu = Menu.CLOSED
 var direction = Vector2.DOWN
 
 var guide_paths = []
@@ -141,6 +142,10 @@ func finish_round():
 	if OS.has_feature("web"): save_round()
 
 func reset():
+	menu = Menu.CLOSED
+	fast = false
+	shot_index = 0
+	delay = 0
 	guide_dirty = true
 	elapsed = 0.0
 	state = AIM
@@ -198,23 +203,51 @@ func _input(e):
 	elif e is InputEventMouseMotion and touch_id == -1:
 		point_at(to_local(e.position))
 
+func menu_button(row):
+	return Rect2(84,board_h/2+2+70*row,312,58)
+
+func confirm_button(restart):
+	return Rect2(85+160*int(restart),board_h/2+33,150,56)
+
+func press_menu(p):
+	match menu:
+		Menu.PAUSE:
+			for i in 2:
+				if sound_button(i).has_point(p):
+					feedback.toggle(i)
+					return
+			if menu_button(0).has_point(p):
+				menu = Menu.CLOSED
+			elif menu_button(1).has_point(p):
+				# 原右上问号默认打开限时道具页。
+				page = 1
+				menu = Menu.HELP
+			elif menu_button(2).has_point(p):
+				menu = Menu.RESTART
+		Menu.HELP:
+			if Rect2(38,board_h/2+246,404,70).has_point(p):
+				if absf(p.x-240) > 90: page = 1-page
+				else: menu = Menu.PAUSE
+		Menu.RESTART:
+			if confirm_button(false).has_point(p):
+				menu = Menu.PAUSE
+			elif confirm_button(true).has_point(p):
+				# 重开只清当前局，刷新时不能再读回上一轮。保留最高分和声音设置。
+				if FileAccess.file_exists(ROUND_FILE):
+					DirAccess.remove_absolute(ROUND_FILE)
+				record_best()
+				reset()
+
 func press(p):
 	if feedback: feedback.unlock()
-	if help:
-		for i in 2:
-			if sound_button(i).has_point(p):
-				if feedback: feedback.toggle(i)
-				queue_redraw()
-				return
-		if board_h/2+243 < p.y and p.y < board_h/2+325 and absf(p.x-240)>62:
-			page = 1-page
-		else:
-			help = false
+	if menu != Menu.CLOSED:
+		press_menu(p)
 		queue_redraw()
-	elif p.y < 64 and (p.x > 398 or p.x < 82):
-		page = 0 if p.x < 82 else 1
-		help = true
-		queue_redraw()
+	elif p.y < 64:
+		if p.x < 82 and state != LOST:
+			aiming = false
+			menu = Menu.PAUSE
+			queue_redraw()
 	elif state == LOST:
 		if Rect2(103,board_h/2+60,274,66).has_point(p): reset()
 	elif state == FLIGHT:
@@ -453,6 +486,13 @@ func spawn_row(row):
 		var hp = mini(Balance.REWARD_HP_CAP,1+floori(float(row)/Balance.REWARD_HP_STEP))
 		add_block(Vector2i(slots[bricks],8),1 if reward in DURATION else hp,reward)
 
+func record_best():
+	if score > best:
+		best = score
+		var save = ConfigFile.new()
+		save.set_value("game","best",best)
+		save.save("user://record.cfg")
+
 func advance():
 	guide_dirty = true
 	var frozen = active(FREEZE)
@@ -471,11 +511,7 @@ func advance():
 			state = LOST
 			if OS.has_feature("web") and FileAccess.file_exists(ROUND_FILE):
 				DirAccess.remove_absolute(ROUND_FILE)
-			if score > best:
-				best = score
-				var save = ConfigFile.new()
-				save.set_value("game","best",best)
-				save.save("user://record.cfg")
+			record_best()
 			return
 	# 冻结仅推进回合计数，不能跳过奖励或提前提高难度。
 	rows_spawned += 1
@@ -483,7 +519,7 @@ func advance():
 	finish_round()
 
 func _physics_process(dt):
-	if help or state == LOST: return
+	if menu != Menu.CLOSED or state == LOST: return
 	pad_flash = maxf(0,pad_flash-dt)
 	clock += dt
 	if clock >= sky_time:
@@ -661,14 +697,13 @@ func guide():
 
 func arena():
 	for x in [28,36]: draw_line(Vector2(x,19),Vector2(x,34),PALE,4)
-	label("?",448,35,22,PALE)
 	draw_arc(Vector2(77,26),8,0,TAU,24,PALE,2,true)
 	draw_polyline(PackedVector2Array([Vector2(77,21),Vector2(77,26),Vector2(81,28)]),PALE,2,true)
 	label("%02d:%02d"%[int(elapsed)/60,int(elapsed)%60],121,33,17)
 	label("%05d"%score,240,32,21)
 	for i in 3:
-		draw_line(Vector2(347,21+i*5),Vector2(364-i*3,21+i*5),ICE,2)
-	label("%02d"%wave,390,33,18)
+		draw_line(Vector2(389,21+i*5),Vector2(406-i*3,21+i*5),ICE,2)
+	label("%02d"%wave,436,33,18)
 	var rail = Color("465777")
 	for x in [16,464]:
 		draw_polyline(PackedVector2Array([Vector2(x,board_h-65),Vector2(x,53),Vector2(240+(x-240)*0.17,LIMIT)]),rail,2,true)
@@ -702,7 +737,7 @@ const INFO = {
 }
 
 func sound_button(i):
-	return Rect2(38+210*i,board_h/2-397,194,54)
+	return Rect2(81+162*i,board_h/2-81,156,60)
 
 func sound_controls():
 	for i in 2:
@@ -711,7 +746,8 @@ func sound_controls():
 		var on = feedback.enabled[i]
 		var c = ICE if on else PALE
 		box(rect.grow(-3),Color("101932"),Color(c,0.5),14)
-		draw_set_transform(p)
+		label("音乐" if i==0 else "音效",p.x+16,p.y+7,18,c)
+		draw_set_transform(p-Vector2(28,0))
 		match i:
 			0:
 				for x in [-9,6]:
@@ -724,10 +760,27 @@ func sound_controls():
 		if not on: draw_line(Vector2(-16,14),Vector2(16,-14),c,2.5,true)
 		draw_set_transform(Vector2.ZERO)
 
+func action_button(rect,caption,primary=false):
+	var center = rect.get_center()
+	box(rect,ICE if primary else Color("1a2946"),ICE if primary else Color("40557c"),14)
+	label(caption,center.x,center.y+7,20,INK if primary else Color.WHITE)
+
+func pause_panel(mid):
+	box(Rect2(56,mid-248,368,496),Color("101932"),Color("435581"),24)
+	for x in [235,245]:
+		draw_line(Vector2(x,mid-213),Vector2(x,mid-191),ICE,5)
+	label("已暂停",240,mid-148,30)
+	label("第 %d 回合   ·   %d 分"%[wave,score],240,mid-109,17,PALE)
+	sound_controls()
+	action_button(menu_button(0),"继续游戏",true)
+	action_button(menu_button(1),"帮助")
+	action_button(menu_button(2),"重新开始")
+	label("v1.4.0",240,mid+229,13,PALE)
+
 func overlay():
 	var mid = board_h/2
 	draw_rect(Rect2(0,0,480,board_h),Color(INK,0.84))
-	if not help:
+	if menu == Menu.CLOSED:
 		box(Rect2(34,mid-195,412,390),Color("111b3b"),Color("465c93"),24)
 		label("防线失守",240,mid-115,32,RED)
 		label("%d"%score,240,mid-40,50)
@@ -735,7 +788,16 @@ func overlay():
 		box(Rect2(103,mid+60,274,66),ICE,ICE,18)
 		label("再来一局",240,mid+102,22,INK)
 		return
-	if feedback: sound_controls()
+	if menu == Menu.PAUSE:
+		pause_panel(mid)
+		return
+	if menu == Menu.RESTART:
+		box(Rect2(56,mid-123,368,246),Color("101932"),Color("435581"),24)
+		label("重新开始？",240,mid-56,28)
+		label("本局进度将被清除",240,mid-12,18,PALE)
+		action_button(confirm_button(false),"取消")
+		action_button(confirm_button(true),"确认重开",true)
+		return
 	box(Rect2(24,mid-327,432,654),Color("101932"),Color("435581"),20)
 	label("击碎获得 · 本局永久" if page==0 else "触碰获得 · 回合叠加",240,mid-274,23,ICE)
 	label("按住瞄准，松开发射，红线上方取消" if page==0 else "下回合生效 · 飞行时轻触切换三倍速",240,mid-235,16,PALE)
@@ -749,9 +811,9 @@ func overlay():
 		label(INFO[k],245,y+6,17)
 		if page==1: label(str(DURATION[k]),404,y+6,16,GOLD)
 		y += 43 if page==0 else 51
-	label("v1.3.0-rc7",240,mid+235,13,PALE)
+	label("%d / 2"%(page+1),240,mid+235,15,PALE)
 	label("<",84,mid+285,25,ICE)
-	label("继续",240,mid+285,22)
+	label("返回暂停",240,mid+285,20)
 	label(">",396,mid+285,25,ICE)
 
 func _draw():
@@ -778,4 +840,4 @@ func _draw():
 			draw_circle(fx[0]+Vector2.RIGHT.rotated(i*PI/6)*(15+u*52),4*(1-u),fx[1])
 	if toast_time>0:
 		icon(toast,Vector2(184,60),11)
-	if help or state==LOST: overlay()
+	if menu != Menu.CLOSED or state==LOST: overlay()

@@ -5,6 +5,12 @@ const Rewards = preload("res://balance/reward_model.gd")
 const Balance = preload("res://balance/balance_config.gd")
 
 func _initialize():
+	# 暂停重开会删除存档，拒绝在已有本地记录的目录执行测试。
+	for path in ["user://star-round-v1.dat","user://record.cfg","user://sound.cfg"]:
+		if FileAccess.file_exists(path):
+			push_error("请使用独立的空存档目录运行测试")
+			quit(1)
+			return
 	var g = load("res://main.tscn").instantiate()
 	root.add_child(g)
 	if "--balance" in OS.get_cmdline_user_args():
@@ -113,11 +119,7 @@ func _initialize():
 	while aimed.p.y < 640: g.move_ball(aimed,g.STEP)
 	assert(absf(aimed.p.x-420)<3)
 	g.aiming = false
-	g.press(Vector2(35,33))
-	var paused = g.elapsed
-	g._physics_process(0.1)
-	assert(g.help and g.elapsed == paused)
-	g.press(Vector2(35,33))
+	check_menu(g)
 	# Seeded playthroughs cover different rotations, volleys and side banks.
 	for trial in range(24):
 		seed(103+trial)
@@ -255,3 +257,44 @@ func check_volley(g):
 	assert(fx.last_note == last)
 	fx.enabled[1] = true
 	g.reset()
+
+func check_menu(g):
+	g.reset()
+	g.wave = 2
+	g.score = g.best+100
+	var record = g.score
+	g.save_round()
+	g.press(Vector2(448,32))
+	assert(g.menu == g.Menu.CLOSED)
+	g.press(Vector2(240,500))
+	g.release(Vector2(240,500))
+	g._physics_process(1.0/60)
+	g.press(Vector2(240,500))
+	assert(g.fast)
+	var pos = g.balls[0].p
+	var paused = g.elapsed
+	g.press(Vector2(35,33))
+	assert(g.menu == g.Menu.PAUSE)
+	g.press(g.menu_button(1).get_center())
+	assert(g.menu == g.Menu.HELP and g.page == 1)
+	g.press(Vector2(84,g.board_h/2+280))
+	assert(g.page == 0)
+	g._physics_process(0.1)
+	assert(g.balls[0].p == pos and g.elapsed == paused)
+	g.press(Vector2(240,g.board_h/2+280))
+	assert(g.menu == g.Menu.PAUSE)
+	g.press(g.menu_button(2).get_center())
+	assert(g.menu == g.Menu.RESTART)
+	g.press(g.confirm_button(false).get_center())
+	assert(g.menu == g.Menu.PAUSE and FileAccess.file_exists(g.ROUND_FILE))
+	g.press(g.menu_button(0).get_center())
+	assert(g.menu == g.Menu.CLOSED and g.fast and g.balls[0].p == pos)
+	g.press(Vector2(35,33))
+	g.press(g.sound_button(1).get_center())
+	g.press(g.menu_button(2).get_center())
+	g.press(g.confirm_button(true).get_center())
+	assert(g.menu == g.Menu.CLOSED and g.state == g.AIM and not g.fast)
+	assert(g.wave == 1 and g.count == 1 and g.score == 0 and g.best == record)
+	assert(g.balls.is_empty() and g.level.is_empty() and not g.restore_round())
+	assert(g.feedback.enabled == [true,false])
+	g.feedback.toggle(1)
