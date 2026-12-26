@@ -117,6 +117,7 @@ func _initialize():
 	while not g.move_ball(ball,g.STEP): pass
 	assert(ball.p.y >= g.drain_y(ball.p.x))
 	check_aim(g)
+	check_visuals(g)
 	check_menu(g)
 	# Seeded playthroughs cover different rotations, volleys and side banks.
 	for trial in range(24):
@@ -402,7 +403,7 @@ func check_aim(g):
 		g.press(Vector2(240,500))
 		g.release(Vector2(315,500),g.aim_started_ms+ms)
 		assert(g.state==g.AIM and not g.aiming and g.pending==0 and g.direction==Vector2.DOWN)
-	for panel in [g.Menu.PAUSE,g.Menu.DEVELOPER,g.Menu.HELP,g.Menu.RESTART]:
+	for panel in [g.Menu.PAUSE,g.Menu.DEVELOPER,g.Menu.HELP,g.Menu.RESTART,g.Menu.VISUAL]:
 		g.menu = panel
 		g.press(g.menu_bounds().position+Vector2(22,22))
 		assert(g.menu==panel)
@@ -447,3 +448,53 @@ func check_aim(g):
 	g.release(Vector2(240,500),g.aim_started_ms+150)
 	assert(g.state==g.AIM and not g.aiming)
 	g.notification(g.NOTIFICATION_APPLICATION_FOCUS_IN)
+
+func check_visuals(g):
+	g.reset()
+	var art = g.art
+	var dt = 1.0/60
+	var baseline = g.blocks.duplicate(true)
+	var colors = art.palette.duplicate()
+	g.wave = 11
+	art.tick(dt,g)
+	assert(art.index==1 and art.blend<0.02 and art.palette[2].r-colors[2].r<0.01)
+	for i in 240: art.tick(dt,g)
+	assert(art.blend==1 and art.palette!=colors)
+	assert(g.blocks==baseline and g.score==0)
+	g.press(Vector2(448,32))
+	g.press(g.menu_button(4).get_center())
+	assert(g.menu==g.Menu.VISUAL)
+	for i in [0,2,1]:
+		g.press(g.quality_button(i).get_center())
+		assert(art.quality==i and g.backdrop.field.multimesh.instance_count==art.Config.POINTS[i])
+	g.press(g.menu_button(0).get_center())
+	assert(art.quiet)
+	g.kick(Vector2i(1,1),5,true,true)
+	assert(g.shake_left==0)
+	g.press(g.menu_button(0).get_center())
+	g.press(Vector2(10,400))
+	assert(g.menu==g.Menu.CLOSED and not art.quiet)
+	g.reset()
+	g.render_fx = true
+	g.blocks.clear()
+	var b = g.make_ball(Vector2(24,180),Vector2(-800,180))
+	g.move_ball(b,g.STEP,true)
+	assert(art.events.is_empty() and b.trail.is_empty())
+	b = g.make_ball(Vector2(24,180),Vector2(-800,180))
+	g.move_ball(b,g.STEP)
+	assert(b.v.x>0 and b.trail.size()==1 and art.events.back().kind==-1)
+	g.level[g.PAD]=3
+	var pad = g.make_ball(Vector2(230,g.board_h-65),Vector2(0,800))
+	g.move_ball(pad,g.STEP)
+	assert(pad.used and pad.v.y<0 and art.pad_x==230 and art.events.back().kind==-2)
+	for i in 30:
+		g.add_block(Vector2i(3,4),1,g.PLAIN)
+		g.hit(Vector2i(3,4),1)
+	assert(art.events.size()==art.Config.BURSTS[art.quality])
+	for i in 15: art.tick(dt,g)
+	assert(art.energy>0.5 and art.energy<=1 and art.chain==30)
+	for i in 240: art.tick(dt,g)
+	assert(art.events.is_empty() and art.chain==0 and art.energy<0.02)
+	assert(g.score==300 and art.displayed==300)
+	g.render_fx = DisplayServer.get_name()!="headless"
+	g.reset()

@@ -31,7 +31,7 @@ var earned = {}
 var state = AIM
 var blocks = {}
 var balls = []
-var effects = []
+var render_fx = false
 # 短暂绘制数据不写入存档。连锁时按格合并伤害，限制同时绘制的波纹数量。
 var blasts = []
 var damage_marks = {}
@@ -52,7 +52,6 @@ var board_h = 840.0
 var radius = 7.0
 var gravity = GRAVITY
 var rebound = BOUNCE
-var pad_flash = 0.0
 var page = 0
 var score = 0
 var best = 0
@@ -81,16 +80,18 @@ var cancel_ready = false
 var cancel_hint = false
 var aiming = false
 var fast = false
-enum Menu { CLOSED, PAUSE, HELP, RESTART, DEVELOPER }
+enum Menu { CLOSED, PAUSE, HELP, RESTART, DEVELOPER, VISUAL }
 var menu = Menu.CLOSED
 var direction = Vector2.DOWN
 
 var guide_paths = []
 var guide_dirty = true
 var backdrop: Node2D
-var planet_map: ImageTexture
+const Tide = preload("res://art/tide.gd")
+const Ocean = preload("res://art/ocean.gd")
+var art = Tide.new()
 var halo: GradientTexture2D
-var sky_time = 0.0
+
 var rim = PackedVector2Array()
 var touch_id = -1
 var toast = 0
@@ -103,7 +104,7 @@ func layout():
 	guide_dirty = true
 	rim.clear()
 	for x in range(16,465,4): rim.append(Vector2(x,drain_y(x)))
-	if backdrop: backdrop.queue_redraw()
+	if backdrop and backdrop.is_node_ready(): backdrop.sync(art,board_h)
 	queue_redraw()
 
 func clear_shake():
@@ -128,12 +129,14 @@ func toggle_shake():
 func save_view():
 	var settings = ConfigFile.new()
 	settings.set_value("view","shake",shake_enabled)
+	settings.set_value("view","quality",art.quality)
+	settings.set_value("view","quiet",art.quiet)
 	settings.set_value("view","learned",learned)
 	if DEV_MENU: settings.set_value("view","curved",curved)
 	settings.save(VIEW_SETTINGS)
 
 func kick(cell,hits,broken,direct):
-	if not shake_enabled or not view_active: return
+	if art.quiet or not shake_enabled or not view_active: return
 	# 同一帧只保留最强冲击。机关连锁合并，绝不叠加成大幅位移。
 	var power = 1.25+0.47*clampi(hits,0,5) if direct else 0.85
 	if broken: power += 1.8
@@ -153,13 +156,14 @@ func _ready():
 	var view = ConfigFile.new()
 	if view.load(VIEW_SETTINGS) == OK:
 		shake_enabled = view.get_value("view","shake",true) == true
+		art.quality = clampi(int(view.get_value("view","quality",1)),0,2)
+		art.quiet = view.get_value("view","quiet",false)==true
 		learned = view.get_value("view","learned",false) == true
 		if DEV_MENU: curved = view.get_value("view","curved",DEFAULT_CURVE) == true
 	feedback = Feedback.new()
 	add_child(feedback)
-	backdrop = Node2D.new()
-	# 两张渐变代替每帧叠画 56 个大圆，减少高分屏的透明像素混合。
-	planet_map = make_planet()
+	backdrop = Ocean.new()
+	# 只给光核和接触点叠加局部辉光。
 	halo = GradientTexture2D.new()
 	halo.width = 128
 	halo.height = 128
@@ -170,7 +174,7 @@ func _ready():
 	halo.gradient.colors = PackedColorArray([Color.WHITE,Color(1,1,1,0)])
 	backdrop.show_behind_parent = true
 	add_child(backdrop)
-	backdrop.draw.connect(sky)
+	backdrop.sync(art,board_h)
 	layout()
 	get_viewport().size_changed.connect(layout)
 	var save = ConfigFile.new()
@@ -178,6 +182,8 @@ func _ready():
 		best = save.get_value("game","best",0)
 	reset()
 	if OS.has_feature("web"): restore_round()
+	render_fx = DisplayServer.get_name()!="headless"
+	art.reset(wave,score)
 
 # 仅在回合边界保存，页面重载最多重打当前一轮。Web 的 user:// 由浏览器持久化。
 const ROUND_FILE = "user://star-round-v1.dat"
@@ -206,6 +212,9 @@ func restore_round() -> bool:
 		if not b.get("hp") is int or not b.get("kind") is int or b.kind < 0 or b.kind >= COLORS.size(): return false
 		if not b.get("vertices") is PackedVector2Array or not b.get("color") is Color: return false
 		if not b.get("radius") is float or not b.get("flash") is float: return false
+		if b.kind==PLAIN:
+			if not b.has("initial_hp"): b.initial_hp=b.hp
+			if not b.initial_hp is int or b.initial_hp<b.hp: return false
 		if b.kind in TRAPS:
 			# 旧版机关按补行序号定血量。冻结不移格，故可从当前行反推原始值。
 			if not b.has("initial_hp"):
@@ -229,6 +238,7 @@ func finish_round():
 	if OS.has_feature("web"): save_round()
 
 func reset():
+	art.reset(1,0)
 	clear_shake()
 	menu = Menu.CLOSED
 	fast = false
@@ -239,7 +249,6 @@ func reset():
 	state = AIM
 	blocks.clear()
 	balls.clear()
-	effects.clear()
 	blasts.clear()
 	damage_marks.clear()
 	count = 1
@@ -249,7 +258,6 @@ func reset():
 	level.clear()
 	earned.clear()
 	refresh_stats()
-	pad_flash = 0
 	pending = 0
 	stop_aim()
 	edge_hint = 0.0
@@ -272,7 +280,7 @@ func add_block(cell,hp,kind):
 	if kind == PLAIN:
 		color = AMBER.lerp(LEMON,randf())
 	blocks[cell] = {"hp":hp,"kind":kind,"flash":0.0,"vertices":vertices,"radius":tile_radius,"color":color}
-	if kind in TRAPS: blocks[cell].initial_hp = hp
+	if kind in TRAPS or kind==PLAIN: blocks[cell].initial_hp = hp
 
 func center(cell):
 	return Vector2(48+64*cell.x,board_h-645+64*cell.y)
@@ -294,7 +302,12 @@ func _input(e):
 	elif e is InputEventMouseMotion and touch_id == -1:
 		point_at(to_local(e.position))
 
+func quality_button(i):
+	return Rect2(84+106*i,board_h/2-82,100,58)
+
 func menu_button(row):
+	if row==3 and DEV_MENU: return Rect2(244,board_h/2+212,152,58)
+	if row==4: return Rect2(84,board_h/2+212,152 if DEV_MENU else 312,58)
 	return Rect2(84,board_h/2+2+70*row,312,58)
 
 func confirm_button(restart):
@@ -304,8 +317,8 @@ func confirm_button(restart):
 func menu_bounds():
 	var mid = board_h/2
 	match menu:
-		Menu.PAUSE: return Rect2(56,mid-248,368,566 if DEV_MENU else 496)
-		Menu.DEVELOPER: return Rect2(56,mid-200,368,434)
+		Menu.PAUSE: return Rect2(56,mid-248,368,566)
+		Menu.DEVELOPER, Menu.VISUAL: return Rect2(56,mid-200,368,434)
 		Menu.RESTART: return Rect2(56,mid-123,368,246)
 		Menu.HELP: return Rect2(24,mid-327,432,654)
 	return Rect2()
@@ -321,7 +334,8 @@ func press_menu(p):
 					feedback.toggle(i)
 					return
 			if shake_button().has_point(p):
-				toggle_shake()
+				if art.quiet: menu=Menu.VISUAL
+				else: toggle_shake()
 			elif menu_button(0).has_point(p):
 				menu = Menu.CLOSED
 			elif menu_button(1).has_point(p):
@@ -332,6 +346,19 @@ func press_menu(p):
 				menu = Menu.RESTART
 			elif DEV_MENU and menu_button(3).has_point(p):
 				menu = Menu.DEVELOPER
+			elif menu_button(4).has_point(p):
+				menu = Menu.VISUAL
+		Menu.VISUAL:
+			for i in 3:
+				if quality_button(i).has_point(p):
+					art.quality=i
+					backdrop.sync(art,board_h)
+					save_view()
+			if menu_button(0).has_point(p):
+				art.quiet = not art.quiet
+				clear_shake()
+				save_view()
+			elif menu_button(2).has_point(p): menu=Menu.PAUSE
 		Menu.DEVELOPER:
 			for i in 2:
 				if menu_button(i).has_point(p):
@@ -431,12 +458,12 @@ func refresh_stats():
 func collect(cell):
 	var b = blocks[cell]
 	blocks.erase(cell)
-	effects.append([center(cell),b.color,0.0])
+	if render_fx and b.kind in DURATION: art.contact(center(cell),Vector2.UP,Vector2.UP*520,center(cell),b.kind,true)
 	toast = b.kind
 	toast_time = 0.85
 	earned[b.kind] = earned.get(b.kind,0)+DURATION.get(b.kind,1)
 
-func hit(cell,damage,direct=true,ball: Ball=null):
+func hit(cell,damage,direct=true,ball: Ball=null,point=Vector2.INF,outgoing=Vector2.ZERO):
 	if not blocks.has(cell): return
 	var b = blocks[cell]
 	if b.kind in DURATION: return
@@ -446,6 +473,12 @@ func hit(cell,damage,direct=true,ball: Ball=null):
 		var prior = damage_marks.get(cell)
 		damage_marks[cell] = [applied+(prior[0] if prior else 0),0.0]
 	b.hp -= damage
+	if render_fx:
+		var at = center(cell)
+		if point==Vector2.INF: point=at
+		var axis = outgoing.normalized() if ball else (at-art.origin).normalized()
+		if axis.is_zero_approx(): axis=Vector2.UP
+		art.contact(point,axis,ball.v if ball else axis*520,at,b.kind,b.hp<=0,b.vertices)
 	if feedback:
 		kick(cell,b.get("hits",0),b.hp<=0,direct)
 		feedback.impact(b,48+64*cell.x,direct,ball.tone if ball else 0,ball.contacts if ball else 0)
@@ -456,7 +489,6 @@ func hit(cell,damage,direct=true,ball: Ball=null):
 		collect(cell)
 		return
 	blocks.erase(cell)
-	effects.append([center(cell),b.color,0.0])
 	if b.kind == PLAIN: return
 	# 先移除再传播，避免连锁回击源头。每个机关使用自己的出生血量。
 	if feedback:
@@ -542,10 +574,14 @@ func move_ball(ball: Ball,dt: float,preview=false) -> bool:
 	if p.x < 16+radius or p.x > 464-radius:
 		p.x = clampf(p.x,16+radius,464-radius)
 		v.x *= -1
+		if render_fx and not preview:
+			art.corner(ball,p,balls.size())
+			art.contact(Vector2(16 if v.x>0 else 464,p.y),v.normalized(),v,p,-1,false)
 		if not preview and feedback: feedback.wall(p.x)
 	if p.y < ORIGIN.y:
 		p.y = ORIGIN.y
 		v.y = absf(v.y)*rebound
+		if render_fx and not preview: art.corner(ball,p,balls.size())
 	if not ball.inside.is_empty():
 		for cell in ball.inside.keys():
 			if p.distance_squared_to(center(cell)) > pow(32+radius,2):
@@ -574,7 +610,7 @@ func move_ball(ball: Ball,dt: float,preview=false) -> bool:
 				ball.pierce_left -= 1
 				ball.inside[cell] = true
 				if not preview:
-					hit(cell,damage(),true,ball)
+					hit(cell,damage(),true,ball,p,v)
 					split_ball(ball,p,v)
 				continue
 			var n = push.normalized()
@@ -585,7 +621,8 @@ func move_ball(ball: Ball,dt: float,preview=false) -> bool:
 				ball.p = p
 				return true
 			v += n*(maxf(145,-incoming*rebound)-incoming)
-			hit(cell,damage(),true,ball)
+			if render_fx: art.corner(ball,p,balls.size())
+			hit(cell,damage(),true,ball,p-n*radius,v)
 			split_ball(ball,p,v)
 	# One return per ball. A child inherits the parent's spent return.
 	if not ball.used and active(PAD) and absf(p.x-240)<=22.4*level[PAD] and v.y>0 and p.y+radius>=board_h-57:
@@ -593,7 +630,9 @@ func move_ball(ball: Ball,dt: float,preview=false) -> bool:
 		if not preview and feedback: feedback.wall(p.x)
 		p.y = board_h-57-radius
 		v.y = -clampf(absf(v.y)*0.78,410,835)
-		if not preview: pad_flash = 0.25
+		if not preview and render_fx:
+			art.corner(ball,p,balls.size())
+			art.contact(p+Vector2.DOWN*radius,v.normalized(),v,p,-2,false)
 	ball.p = p
 	ball.v = v
 	return p.y >= drain_y(p.x)
@@ -671,19 +710,15 @@ func advance():
 
 func _physics_process(dt):
 	if menu != Menu.CLOSED or state == LOST: return
-	pad_flash = maxf(0,pad_flash-dt)
 	clock += dt
 	shake_left = maxf(0,shake_left-dt)
-	if clock >= sky_time:
-		sky_time = clock+0.125
-		if backdrop: backdrop.queue_redraw()
+	if render_fx:
+		art.tick(dt,self)
+		backdrop.sync(art,board_h,false)
 	if state != LOST: elapsed += dt
 	toast_time -= dt
 	edge_hint -= dt
 	for b in blocks.values(): b.flash = maxf(0,b.flash-dt)
-	for fx in effects.duplicate():
-		fx[2] += dt
-		if fx[2] > 0.42: effects.erase(fx)
 	for blast in blasts:
 		blast[2] += dt
 	while not blasts.is_empty() and blasts[0][2] >= BLAST_TIME:
@@ -711,8 +746,7 @@ func _physics_process(dt):
 			var kept = 0
 			for index in initial:
 				var ball: Ball = balls[index]
-				ball.trail.push_front(ball.p)
-				if ball.trail.size()>7: ball.trail.pop_back()
+				if render_fx: art.sample(ball,initial)
 				var drained = false
 				for step in 4:
 					if move_ball(ball,dt/4):
@@ -736,100 +770,33 @@ func label(s,x,y,size,ink=Color.WHITE):
 	var width = FONT.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
 	draw_string(FONT,Vector2(round(x-width/2),y),s,HORIZONTAL_ALIGNMENT_LEFT,-1,size,ink)
 
-func box(rect,fill,border,radius=10):
-	var style = StyleBoxFlat.new()
-	style.bg_color = fill
-	style.border_color = border
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(radius)
-	draw_style_box(style,rect)
-
 func glow(p,r,c):
-	draw_texture_rect(halo,Rect2(p-Vector2.ONE*r,Vector2.ONE*r*2),false,Color(c,0.45))
-
-# 只在加载时生成球面明暗和弧形云带，星空重绘时复用纹理。
-func make_planet():
-	var img = Image.create(160,160,false,Image.FORMAT_RGBA8)
-	var light = Vector3(-0.72,-0.66,0.22).normalized()
-	for y in 160:
-		for x in 160:
-			var uv = (Vector2(x,y)-Vector2(79.5,79.5))/79.5
-			if uv.length_squared() > 1: continue
-			var n = Vector3(uv.x,uv.y,sqrt(1-uv.length_squared()))
-			var lit = maxf(0,n.dot(light))
-			var lat = n.y+0.34*n.x-0.19*n.z
-			var bands = sin(lat*24+sin(lat*8))+0.4*sin(lat*74)
-			var tone = Color("10132f").lerp(Color("6456b5"),lit*(0.8+0.1*bands))
-			tone = tone.lerp(Color("94ceff"),pow(1-n.z,3)*(0.22+0.75*lit))
-			tone.a = smoothstep(0,0.18,n.z)
-			img.set_pixel(x,y,tone)
-	return ImageTexture.create_from_image(img)
-
-func sky():
-	backdrop.draw_rect(Rect2(0,0,480,board_h),Color("040714"))
-	backdrop.draw_texture_rect(halo,Rect2(49,49,672,672),false,Color("6048bf",0.26))
-	backdrop.draw_texture_rect(halo,Rect2(-266,277,616,616),false,Color("0db8ff",0.18))
-	for i in 165:
-		var p = Vector2((i*163)%477,(i*i*13+i*37)%int(board_h))
-		var c = Color(PALE,0.45+0.25*sin(clock*1.7+i))
-		backdrop.draw_circle(p,0.6+i%3*0.42,c)
-		if i%19==0:
-			backdrop.draw_line(p-Vector2(0,5),p+Vector2(0,5),c)
-			backdrop.draw_line(p-Vector2(4,0),p+Vector2(4,0),c)
-	var planet = Vector2(368,304)
-	backdrop.draw_set_transform(planet,-0.36,Vector2(1,0.24))
-	backdrop.draw_arc(Vector2.ZERO,104,PI,TAU,64,Color("413d80"),9,true)
-	backdrop.draw_set_transform(Vector2.ZERO)
-	backdrop.draw_texture_rect(planet_map,Rect2(planet-Vector2(65,65),Vector2(130,130)),false)
-	backdrop.draw_set_transform(planet,-0.36,Vector2(1,0.24))
-	backdrop.draw_arc(Vector2.ZERO,104,0,PI,64,Color("8378db",0.65),7,true)
-	backdrop.draw_arc(Vector2.ZERO,112,0,PI,64,Color("b1b6ff",0.7),1.6,true)
-	backdrop.draw_set_transform(Vector2.ZERO)
+	draw_texture_rect(halo,Rect2(p-Vector2.ONE*r,Vector2.ONE*r*2),false,Color(c,Tide.Config.GLOW))
 
 func brick(p,b):
-	var c = b.color.lerp(Color.WHITE,b.flash*5)
+	var c = item_color(b.kind).lerp(Color.WHITE,b.flash*5)
 	if b.kind == PLAIN:
-		# 外沿沿用碰撞顶点，内层高光随朝向变化。受击时保留深色数字。
-		var shade = c.lerp(Color("a44610"),0.52)
-		var shine = c.lerp(Color("fffbd6"),0.68)
-		if b.vertices.is_empty():
-			var r = b.radius
-			draw_circle(p,r,shade,true,-1,true)
-			draw_circle(p+Vector2.UP*1.6,r-1.6,c,true,-1,true)
-			draw_arc(p,r-1.5,3.42,5.95,28,shine,2.4,true)
-			draw_arc(p,r-4.5,0.25,2.52,24,Color(shade,0.5),1.4,true)
-		else:
-			var outer = PackedVector2Array()
-			var inner = PackedVector2Array()
-			var colors = PackedColorArray()
-			for v in b.vertices:
-				outer.append(p+v)
-				inner.append(p+v*0.85)
-				colors.append(shade.lerp(shine,clampf(0.5-(v.y+v.x*0.35)/46,0,1)))
-			draw_polygon(outer,colors)
-			draw_colored_polygon(inner,c)
-			outer.append(outer[0])
-			draw_polyline(outer,Color(shine,0.65),1.2,true)
-		var size = 22 if b.hp < 10 else 17
-		if b.vertices.size() == 3 and b.hp >= 10: size = 14
-		label(str(b.hp),p.x,p.y+round(size*0.37),size,INK)
+		art.mineral(self,p,b)
 	else:
-		draw_circle(p,26,INK)
-		draw_circle(p,21,Color(c,0.10))
+		draw_circle(p,26,art.palette[0])
+		draw_circle(p,21,Color(c,0.07))
 		if b.kind in DURATION:
 			for i in 8:
-				var start = clock*0.6+i*PI/4
+				var start = art.time*1.3+i*PI/4
 				draw_arc(p,25,start,start+0.52,10,c,2.6,true)
 			icon(b.kind,p,12)
 		else:
 			draw_circle(p,26,Color(c,0.2))
-			draw_arc(p,26,0,TAU,48,c,2.4,true)
+			draw_arc(p,26,0,TAU,48,c,1.55,true)
 			icon(b.kind,p+Vector2(0,-9),9)
 			label(str(b.hp),p.x,p.y+19,18 if b.hp<1000 else 14)
 
 # Reuse the same symbols in the field, duration strip and manual.
+func item_color(kind):
+	return art.palette[4] if kind in TRAPS or kind in [EXTRA,ATTACK,POWER] else art.palette[2]
+
 func icon(kind,p,r):
-	var c = COLORS[kind]
+	var c = item_color(kind)
 	draw_set_transform(p,0,Vector2.ONE*r/10)
 	match kind:
 		EXTRA, POWER:
@@ -880,37 +847,38 @@ func guide():
 					last = probe.p
 			guide_paths.append([points,probe.p])
 		guide_dirty = false
-	var ink = RED if cancel_ready else ICE
+	var ink = RED if cancel_ready else art.palette[2]
 	for path in guide_paths:
 		for point in path[0]:
-			draw_circle(point,2.45,Color(ink,0.95 if aiming else 0.48))
+			draw_circle(point,2.9,Color(INK,0.8))
+			draw_circle(point,1.9,Color(ink,1.0 if aiming else 0.68))
 		draw_arc(path[1],radius,0,TAU,32,ink,2,true)
 
 func hud_score():
 	return str(mini(score,9999999))
 
 func arena():
-	var divider = 136
-	draw_string(FONT,Vector2(20,35),hud_score(),HORIZONTAL_ALIGNMENT_RIGHT,96,23)
-	draw_line(Vector2(divider,17),Vector2(divider,37),Color(PALE,0.4),1.5)
-	draw_string(FONT,Vector2(divider+18,33),"第 %d 回合"%wave,HORIZONTAL_ALIGNMENT_LEFT,-1,17,ICE)
-	for x in [442,452]: draw_line(Vector2(x,18),Vector2(x,36),PALE,4)
-	var rail = Color("536990")
-	draw_arc(Vector2(447,27),19,0,TAU,40,Color(ICE,0.32),1.5,true)
+	var tint = art.palette[2]
+	var muted = Color("afc1cd")
+	var points = str(mini(roundi(art.displayed),9999999)) if state!=LOST and menu==Menu.CLOSED else hud_score()
+	draw_string(FONT,Vector2(20,35),points,HORIZONTAL_ALIGNMENT_RIGHT,96,23,Color("e0e8ed"))
+	draw_string(FONT,Vector2(144,33),"第 %d 回合"%wave,HORIZONTAL_ALIGNMENT_LEFT,-1,16,muted)
+	var caption = Tide.Config.THEMES[art.index][0]
+	var fade = 0.64+art.crest()*0.34
+	if art.chain>=2 and not art.quiet:
+		label("× %d"%art.chain,357,33-4*(1-art.hold),19,Color(art.palette[4],smoothstep(0,0.15,art.hold)))
+	else:
+		label(caption,357,32,13,Color(tint,fade*smoothstep(0,0.45,art.blend)))
+	for x in [442,452]: draw_line(Vector2(x,19),Vector2(x,35),muted,3)
+	var rail = Color(art.palette[3],0.34)
 	for x in [16,464]:
-		draw_line(Vector2(x,54),Vector2(x,board_h-66),Color(ICE,0.065),6)
-		for y in [LIMIT,board_h-66]:
-			draw_circle(Vector2(x,y),3,RED if y==LIMIT else ICE,true,-1,true)
-		draw_polyline(PackedVector2Array([Vector2(x,board_h-65),Vector2(x,53),Vector2(240+(x-240)*0.17,LIMIT)]),rail,2,true)
-	draw_polyline(rim,rail,2,true)
-	draw_arc(Vector2(240,board_h-45),3,0,TAU,12,ICE,1.5,true)
-	draw_dashed_line(Vector2(16,LIMIT),Vector2(464,LIMIT),Color(RED,0.75),1.5,7)
-	label("×%d"%count,303,69,16,ICE)
+		draw_polyline(PackedVector2Array([Vector2(x,board_h-65),Vector2(x,53),Vector2(240+(x-240)*0.17,LIMIT)]),rail,1.15,true)
+	draw_polyline(rim,rail,1.25,true)
+	draw_dashed_line(Vector2(16,LIMIT),Vector2(464,LIMIT),Color(RED,0.63),1.0,6)
+	label("×%d"%count,301,68,15,tint)
 	if active(PAD):
 		var w = 44.8*level[PAD]
-		var bar = Rect2(240-w/2,board_h-57,w,7)
-		box(bar.grow(4),Color(ICE,0.12),Color(ICE,0.15),7)
-		box(bar,ICE,Color.WHITE if pad_flash>0 else ICE,3)
+		art.paddle(self,w)
 	var kinds = []
 	for k in level:
 		if active(k): kinds.append(k)
@@ -940,17 +908,16 @@ func shake_button():
 
 func sound_controls():
 	var toggle = shake_button()
-	var ink = ICE if shake_enabled else PALE
-	box(toggle.grow(-3),Color("101932"),Color(ink,0.5),14)
+	var ink = art.palette[2] if shake_enabled and not art.quiet else PALE
 	var pos = toggle.get_center()
 	label("画面震动",pos.x-10,pos.y+6,17,ink)
-	draw_circle(pos+Vector2(38,0),5,ink,shake_enabled,-1 if shake_enabled else 1.6,true)
+	var enabled = shake_enabled and not art.quiet
+	draw_circle(pos+Vector2(38,0),5,ink,enabled,-1 if enabled else 1.6,true)
 	for i in 2:
 		var rect = sound_button(i)
 		var p = rect.get_center()
 		var on = feedback.enabled[i]
-		var c = ICE if on else PALE
-		box(rect.grow(-3),Color("101932"),Color(c,0.5),14)
+		var c = art.palette[2] if on else PALE
 		label("音乐" if i==0 else "音效",p.x+15,p.y+6,17,c)
 		draw_set_transform(p-Vector2(22,0),0,Vector2(0.82,0.82))
 		match i:
@@ -965,18 +932,22 @@ func sound_controls():
 		if not on: draw_line(Vector2(-16,14),Vector2(16,-14),c,2.5,true)
 		draw_set_transform(Vector2.ZERO)
 
+func panel():
+	var rect = menu_bounds()
+	draw_rect(rect,art.palette[0].lerp(art.palette[3],0.065))
+	draw_rect(rect,Color(art.palette[2],0.23),false,1)
+
 func action_button(rect,caption,primary=false):
 	var center = rect.get_center()
-	box(Rect2(rect.position+Vector2.DOWN*3,rect.size),Color("070f25"),Color("070f25"),14)
-	box(rect,ICE if primary else Color("1a2946"),ICE if primary else Color("40557c"),14)
-	draw_line(rect.position+Vector2(15,2),rect.position+Vector2(rect.size.x-15,2),Color(Color.WHITE,0.42 if primary else 0.13),1.5)
-	label(caption,center.x,center.y+7,20,INK if primary else Color.WHITE)
+	var tint = art.palette[2]
+	if primary: draw_rect(rect,Color(tint,0.88))
+	else: draw_line(rect.end-Vector2(rect.size.x,0),rect.end,Color(tint,0.22),1)
+	label(caption,center.x,center.y+7,19,art.palette[0] if primary else Color("d2dce4"))
 
 func pause_panel(mid):
-	box(menu_bounds(),Color("101932"),Color("435581"),24)
-	draw_arc(Vector2(240,mid-202),24,0,TAU,42,Color(ICE,0.35),1.5,true)
+	panel()
 	for x in [235,245]:
-		draw_line(Vector2(x,mid-213),Vector2(x,mid-191),ICE,5)
+		draw_line(Vector2(x,mid-213),Vector2(x,mid-191),art.palette[2],5)
 	label("已暂停",240,mid-148,30)
 	label("第 %d 回合   ·   %d 分"%[wave,score],240,mid-109,17,PALE)
 	sound_controls()
@@ -984,23 +955,33 @@ func pause_panel(mid):
 	action_button(menu_button(1),"帮助")
 	action_button(menu_button(2),"重新开始")
 	if DEV_MENU: action_button(menu_button(3),"开发者")
-	label("v1.7.0",240,mid+(299 if DEV_MENU else 229),13,PALE)
+	action_button(menu_button(4),"画面设置")
+	label("v1.8.0",240,mid+299,13,PALE)
 
 func overlay():
 	var mid = board_h/2
-	draw_rect(Rect2(0,0,480,board_h),Color(INK,0.84))
+	draw_rect(Rect2(0,0,480,board_h),Color(art.palette[0],0.82))
 	if menu == Menu.CLOSED:
-		box(Rect2(34,mid-195,412,390),Color("111b3b"),Color("465c93"),24)
+		draw_rect(Rect2(34,mid-195,412,390),art.palette[0])
 		label("防线失守",240,mid-115,32,RED)
 		label("%d"%score,240,mid-40,50)
 		label("回合 %d   ·   最高分 %d"%[wave,best],240,mid+10,19,PALE)
-		box(Rect2(103,mid+60,274,66),ICE,ICE,18)
+		draw_rect(Rect2(103,mid+60,274,66),art.palette[2])
 		label("再来一局",240,mid+102,22,INK)
 		return
+	if menu == Menu.VISUAL:
+		panel()
+		label("画面设置",240,mid-150,26)
+		label("点云与粒子精度",240,mid-107,16,PALE)
+		for i in 3: action_button(quality_button(i),["低","中","高"][i],art.quality==i)
+		action_button(menu_button(0),"减少动态效果 · "+("开" if art.quiet else "关"),art.quiet)
+		label("开启后减缓潮汐，关闭震动和碎片",240,mid+101,16,PALE)
+		action_button(menu_button(2),"返回暂停")
+		return
 	if menu == Menu.DEVELOPER:
-		box(menu_bounds(),Color("101932"),Color("435581"),24)
+		panel()
 		label("开发者",240,mid-141,28)
-		label("瞄准灵敏度曲线",240,mid-94,19,ICE)
+		label("瞄准灵敏度曲线",240,mid-94,19,art.palette[2])
 		label("中间更精细，向两侧逐渐加速" if curved else "滑动距离与角度成正比",240,mid-44,16,PALE)
 		action_button(menu_button(0),"线性",not curved)
 		action_button(menu_button(1),"非线性",curved)
@@ -1010,14 +991,14 @@ func overlay():
 		pause_panel(mid)
 		return
 	if menu == Menu.RESTART:
-		box(menu_bounds(),Color("101932"),Color("435581"),24)
+		panel()
 		label("重新开始？",240,mid-56,28)
 		label("本局进度将被清除",240,mid-12,18,PALE)
 		action_button(confirm_button(false),"取消")
 		action_button(confirm_button(true),"确认重开",true)
 		return
-	box(menu_bounds(),Color("101932"),Color("435581"),20)
-	label("击碎获得 · 本局永久" if page==0 else "触碰获得 · 回合叠加",240,mid-274,23,ICE)
+	panel()
+	label("击碎获得 · 本局永久" if page==0 else "触碰获得 · 回合叠加",240,mid-274,23,art.palette[2])
 	label("中央按住，左右滑动瞄准，松开发射，上滑取消" if page==0 else "下回合生效 · 飞行时轻触切换三倍速",240,mid-235,16,PALE)
 	var y = mid-192
 	for k in INFO:
@@ -1030,20 +1011,20 @@ func overlay():
 		if page==1: label(str(DURATION[k]),404,y+6,16,GOLD)
 		y += 43 if page==0 else 51
 	label("%d / 2"%(page+1),240,mid+235,15,PALE)
-	label("<",84,mid+285,25,ICE)
+	label("<",84,mid+285,25,art.palette[2])
 	label("返回暂停",240,mid+285,20)
-	label(">",396,mid+285,25,ICE)
+	label(">",396,mid+285,25,art.palette[2])
 
 func beam(a,b,c,fade):
 	draw_line(a,b,Color(c,0.20*fade),22*fade,true)
-	draw_line(a,b,Color(c,0.75*fade),7*fade,true)
-	draw_line(a,b,Color(Color.WHITE,fade),2*fade,true)
+	draw_line(a,b,Color(c,0.58*fade),5*fade,true)
+	draw_line(a,b,Color(Color.WHITE,0.8*fade),1.5*fade,true)
 
 func draw_blasts(offset):
 	for blast in blasts:
 		var p = center(blast[0])+offset
 		var kind = blast[1]
-		var c = COLORS[kind]
+		var c = item_color(kind)
 		var t = blast[2]/BLAST_TIME
 		var fade = 1.0-t*t
 		var reach = 1.0-pow(1.0-minf(t*2.5,1.0),3)
@@ -1078,29 +1059,14 @@ func orb(p,tint,detailed):
 		draw_circle(p,radius,Color.WHITE)
 		return
 	draw_circle(p,radius,tint,true,-1,true)
-	draw_circle(p+Vector2.UP*radius*0.1,radius*0.78,Color("e0ffff"),true,-1,true)
-	draw_circle(p-Vector2.ONE*radius*0.28,radius*0.42,Color.WHITE,true,-1,true)
-
-func draw_shards(offset):
-	# 每组最多八片，连锁时缩减。固定角度和速度，不消耗关卡随机数。
-	var pieces = 8 if effects.size()<=5 else 4
-	for j in range(maxi(0,effects.size()-12),effects.size()):
-		var fx = effects[j]
-		var u = fx[2]/0.42
-		var origin = fx[0]+offset
-		if u<0.45: draw_arc(origin,10+u*56,0,TAU,24,Color(fx[1],0.85-u*1.85),2,true)
-		for i in pieces:
-			var axis = Vector2.RIGHT.rotated(i*TAU/pieces+j*0.7)
-			var pos = origin+axis*(13+(1-pow(1-u,2))*(25+i%3*7))+Vector2.DOWN*18*u*u
-			var edge = axis.rotated(u*3)*(1-u)*5
-			draw_line(pos-edge,pos+edge,Color(fx[1],1-u),3*(1-u)+0.5,true)
+	draw_circle(p,radius*(0.74+art.bands.z*0.09),Color.WHITE,true,-1,true)
 
 func _draw():
 	arena()
 	# 图标会重置画布变换，只给球场物件传绘制偏移，HUD、判定线和输入坐标不动。
 	var offset = board_offset()
 	draw_blasts(offset)
-	draw_shards(offset)
+	art.render(self,offset)
 	for cell in blocks:
 		var p = center(cell)
 		if state==RISE and not active(FREEZE): p.y -= smoothstep(0,0.32,timer)*64
@@ -1114,20 +1080,19 @@ func _draw():
 		elif edge_hint > 0: hint = "请在屏幕中央按住"
 		elif not learned: hint = "中央按住左右滑动 · 松开发射 · 上滑取消"
 		if hint:
-			var ink = RED if cancel_ready else ICE
-			box(Rect2(62,board_h-100,356,36),Color("101932"),Color(ink,0.55),16)
+			var ink = RED if cancel_ready else art.palette[2]
 			label(hint,240,board_h-76,16,ink)
-	var tint = GOLD if active(POWER) else ICE
-	glow(ORIGIN,34,tint)
-	draw_arc(ORIGIN,23,-PI*1.15,PI*0.15,40,tint,3,true)
-	orb(ORIGIN,tint,true)
-	var trail_limit = 0 if balls.size()>64 else (2 if balls.size()>24 else 7)
+	var tint = art.palette[4] if active(POWER) else art.palette[2]
+	draw_arc(ORIGIN,20,-PI*1.12,PI*0.12,40,Color(tint,0.58),1.5,true)
+	if state==AIM:
+		glow(ORIGIN,31,tint)
+		orb(ORIGIN,tint,true)
+	elif pending>0:
+		draw_circle(ORIGIN,radius,Color(tint,0.38),false,1.5,true)
 	for ball in balls:
-		for i in mini(trail_limit,ball.trail.size()):
-			draw_circle(ball.trail[i]+offset,radius*(1-i*0.12),Color(tint,0.5-i*0.065))
-		if trail_limit == 7: glow(ball.p+offset,radius*2,tint)
-		elif trail_limit: draw_circle(ball.p+offset,radius*1.5,Color(tint,0.22))
-		orb(ball.p+offset,tint,trail_limit==7)
+		art.ribbon(self,ball,offset,tint)
+		if balls.size()<=24: glow(ball.p+offset,radius*(2.7+art.energy),tint)
+		orb(ball.p+offset,tint,balls.size()<=24)
 	if toast_time>0:
-		icon(toast,Vector2(184,60),11)
+		icon(toast,Vector2(184,60-(0 if art.quiet else 7*(1-toast_time))),11+(0 if art.quiet else sin(toast_time*3.6)*3))
 	if menu != Menu.CLOSED or state==LOST: overlay()
