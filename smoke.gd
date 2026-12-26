@@ -30,6 +30,7 @@ func _initialize():
 	check_audio()
 	check_volley(g)
 	check_generation(g)
+	check_traps(g)
 	g.reset()
 	assert(g.count == 1)
 	g.press(Vector2(240,500))
@@ -181,7 +182,10 @@ func check_generation(g):
 				assert(b.hp >= roundi(stats.y) and b.hp <= roundi(stats.z))
 			else:
 				assert((slot == 1) == (b.kind == g.EXTRA))
-				assert(b.hp >= 1 and b.hp <= Balance.REWARD_HP_CAP)
+				if b.kind in g.TRAPS:
+					assert(b.initial_hp == b.hp and b.hp >= roundi(stats.y) and b.hp <= roundi(stats.z))
+				else:
+					assert(b.hp >= 1 and b.hp <= Balance.REWARD_HP_CAP)
 		assert(plain in [floori(stats.x),ceili(stats.x)])
 		var bonus = g.blocks.size()-plain
 		assert(g.blocks.size() <= 6 and bonus in [0,1])
@@ -298,3 +302,49 @@ func check_menu(g):
 	assert(g.balls.is_empty() and g.level.is_empty() and not g.restore_round())
 	assert(g.feedback.enabled == [true,false])
 	g.feedback.toggle(1)
+
+func check_traps(g):
+	var c = Vector2i(3,5)
+	for kind in g.TRAPS:
+		g.reset()
+		g.blocks.clear()
+		for x in 7:
+			for y in range(2,9): g.add_block(Vector2i(x,y),80,g.PLAIN)
+		g.add_block(c,30,kind)
+		g.hit(c,29)
+		assert(g.blocks[c].hp == 1 and g.blasts.is_empty() and g.score == 290)
+		g.hit(c,9)
+		var targets = 0
+		for k in g.blocks:
+			var near = absi(k.x-c.x)<=1 and absi(k.y-c.y)<=1
+			var affected = (kind==g.NOVA and near) or (kind in [g.ROW,g.CROSS] and k.y==c.y) or (kind in [g.COLUMN,g.CROSS] and k.x==c.x)
+			assert(g.blocks[k].hp == (50 if affected else 80))
+			if affected: targets += 1
+		assert(g.score == 300+300*targets and g.damage_marks.size()==targets and g.blasts.size()==1)
+	g.reset()
+	g.blocks.clear()
+	g.add_block(c,12,g.ROW)
+	g.add_block(Vector2i(1,5),7,g.COLUMN)
+	g.add_block(Vector2i(1,4),30,g.PLAIN)
+	g.add_block(Vector2i(2,5),1,g.FREEZE)
+	g.hit(c,12)
+	assert(g.blocks[Vector2i(1,4)].hp == 23 and g.blocks.size()==2)
+	assert(g.score == 260 and g.blasts.size()==2 and g.earned.is_empty())
+	assert(g.damage_marks[Vector2i(1,5)][0] == 7)
+	g._physics_process(0.6)
+	assert(g.blasts.is_empty() and g.damage_marks.is_empty())
+	g.reset()
+	g.blocks.clear()
+	g.wave = 25
+	g.rows_spawned = 24
+	g.add_block(c,32,g.NOVA)
+	g.hit(c,30)
+	g.save_round()
+	g.reset()
+	assert(g.restore_round() and g.blocks[c].initial_hp==32 and g.blocks[c].hp==2)
+	# v1.4 旧档中第 21 行机关应有 3 点初始生命。
+	g.blocks[c].erase("initial_hp")
+	g.save_round()
+	assert(g.restore_round() and g.blocks[c].initial_hp==3 and g.blocks[c].hp==2)
+	DirAccess.remove_absolute(g.ROUND_FILE)
+	g.reset()

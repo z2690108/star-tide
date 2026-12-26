@@ -32,6 +32,11 @@ var state = AIM
 var blocks = {}
 var balls = []
 var effects = []
+# 短暂绘制数据不写入存档。连锁时按格合并伤害，限制同时绘制的波纹数量。
+var blasts = []
+var damage_marks = {}
+const BLAST_TIME = 0.38
+const MARK_TIME = 0.56
 var count = 1
 var wave = 1
 var rows_spawned = 0
@@ -126,6 +131,12 @@ func restore_round() -> bool:
 		if not b.get("hp") is int or not b.get("kind") is int or b.kind < 0 or b.kind >= COLORS.size(): return false
 		if not b.get("vertices") is PackedVector2Array or not b.get("color") is Color: return false
 		if not b.get("radius") is float or not b.get("flash") is float: return false
+		if b.kind in TRAPS:
+			# 旧版机关按补行序号定血量。冻结不移格，故可从当前行反推原始值。
+			if not b.has("initial_hp"):
+				var row = maxi(1,data[1]-(8-cell.y))
+				b.initial_hp = maxi(b.hp,mini(6,1+floori(row/8.0)))
+			if not b.initial_hp is int or b.initial_hp < b.hp or b.hp < 1: return false
 	wave = data[0]
 	rows_spawned = data[1]
 	score = data[2]
@@ -152,6 +163,8 @@ func reset():
 	blocks.clear()
 	balls.clear()
 	effects.clear()
+	blasts.clear()
+	damage_marks.clear()
 	count = 1
 	wave = 1
 	rows_spawned = 0
@@ -182,6 +195,7 @@ func add_block(cell,hp,kind):
 	if kind == PLAIN:
 		color = AMBER.lerp(LEMON,randf())
 	blocks[cell] = {"hp":hp,"kind":kind,"flash":0.0,"vertices":vertices,"radius":tile_radius,"color":color}
+	if kind in TRAPS: blocks[cell].initial_hp = hp
 
 func center(cell):
 	return Vector2(48+64*cell.x,board_h-645+64*cell.y)
@@ -303,7 +317,11 @@ func hit(cell,damage,direct=true,ball: Ball=null):
 	if not blocks.has(cell): return
 	var b = blocks[cell]
 	if b.kind in DURATION: return
-	score += mini(b.hp,damage)*10
+	var applied = mini(b.hp,damage)
+	score += applied*10
+	if not direct and feedback:
+		var prior = damage_marks.get(cell)
+		damage_marks[cell] = [applied+(prior[0] if prior else 0),0.0]
 	b.hp -= damage
 	if feedback:
 		feedback.impact(b,48+64*cell.x,direct,ball.tone if ball else 0,ball.contacts if ball else 0)
@@ -316,10 +334,14 @@ func hit(cell,damage,direct=true,ball: Ball=null):
 	blocks.erase(cell)
 	effects.append([center(cell),b.color,0.0])
 	if b.kind == PLAIN: return
+	# 先移除再传播，避免连锁回击源头。每个机关使用自己的出生血量。
+	if feedback:
+		if blasts.size() >= 10: blasts.pop_front()
+		blasts.append([cell,b.kind,0.0])
 	for other in blocks.keys():
 		var d = cell-other
 		if (b.kind == NOVA and d.length_squared()<=2) or (b.kind in [ROW,CROSS] and d.y==0) or (b.kind in [COLUMN,CROSS] and d.x==0):
-			hit(other,1,false)
+			hit(other,b.initial_hp,false)
 
 func damage():
 	var base = 1+level.get(ATTACK,0)
@@ -473,6 +495,9 @@ func reward_for(row):
 		if level.get(kind,0)>=CAPS[kind]: pool.erase(kind)
 	return pool.pick_random()
 
+func roll_hp(stats):
+	return randi_range(roundi(stats.y),roundi(stats.z))
+
 func spawn_row(row):
 	var slots = range(7)
 	slots.shuffle()
@@ -480,10 +505,11 @@ func spawn_row(row):
 	# 小数密度按概率取整，避免跨节点突然多出整列，始终留一条空隙。
 	var bricks = clampi(floori(stats.x+randf()),1,5)
 	for i in bricks:
-		add_block(Vector2i(slots[i],8),randi_range(roundi(stats.y),roundi(stats.z)),PLAIN)
+		add_block(Vector2i(slots[i],8),roll_hp(stats),PLAIN)
 	var reward = reward_for(row)
 	if reward != PLAIN:
 		var hp = mini(Balance.REWARD_HP_CAP,1+floori(float(row)/Balance.REWARD_HP_STEP))
+		if reward in TRAPS: hp = roll_hp(stats)
 		add_block(Vector2i(slots[bricks],8),1 if reward in DURATION else hp,reward)
 
 func record_best():
@@ -531,6 +557,14 @@ func _physics_process(dt):
 	for fx in effects.duplicate():
 		fx[2] += dt
 		if fx[2] > 0.42: effects.erase(fx)
+	for blast in blasts:
+		blast[2] += dt
+	while not blasts.is_empty() and blasts[0][2] >= BLAST_TIME:
+		blasts.pop_front()
+	if not damage_marks.is_empty():
+		for cell in damage_marks.keys():
+			damage_marks[cell][1] += dt
+			if damage_marks[cell][1] >= MARK_TIME: damage_marks.erase(cell)
 	if state == RISE:
 		timer += dt
 		if timer >= 0.32: advance()
@@ -635,7 +669,7 @@ func brick(p,b):
 			draw_circle(p,26,Color(c,0.2))
 			draw_arc(p,26,0,TAU,48,c,2.4,true)
 			icon(b.kind,p+Vector2(0,-9),9)
-			label(str(b.hp),p.x,p.y+19,18)
+			label(str(b.hp),p.x,p.y+19,18 if b.hp<1000 else 14)
 
 # Reuse the same symbols in the field, duration strip and manual.
 func icon(kind,p,r):
@@ -805,7 +839,7 @@ func overlay():
 	for k in INFO:
 		if (k in DURATION) != (page==1): continue
 		if k==NOVA:
-			label("机关 · 击碎立即触发",240,y+3,17,PALE)
+			label("机关 · 击碎按初始生命造成伤害",240,y+3,17,PALE)
 			y += 42
 		icon(k,Vector2(71,y),10)
 		label(INFO[k],245,y+6,17)
@@ -816,12 +850,50 @@ func overlay():
 	label("返回暂停",240,mid+285,20)
 	label(">",396,mid+285,25,ICE)
 
+func beam(a,b,c,fade):
+	draw_line(a,b,Color(c,0.20*fade),22*fade,true)
+	draw_line(a,b,Color(c,0.75*fade),7*fade,true)
+	draw_line(a,b,Color(Color.WHITE,fade),2*fade,true)
+
+func draw_blasts():
+	for blast in blasts:
+		var p = center(blast[0])
+		var kind = blast[1]
+		var c = COLORS[kind]
+		var t = blast[2]/BLAST_TIME
+		var fade = 1.0-t*t
+		var reach = 1.0-pow(1.0-minf(t*2.5,1.0),3)
+		draw_arc(p,9+31*t,0,TAU,28,Color(c,fade),3*fade,true)
+		if kind == NOVA:
+			for x in range(-1,2):
+				for y in range(-1,2):
+					if x==0 and y==0: continue
+					var dest = p+Vector2(x,y)*64
+					if dest.x<16 or dest.x>464 or dest.y<=LIMIT or dest.y>board_h-64: continue
+					var end = p.lerp(dest,reach)
+					beam(p.lerp(end,t),end,c,fade)
+					draw_arc(end,5+22*t,0,TAU,20,Color(c,fade),2,true)
+		if kind in [ROW,CROSS]:
+			beam(Vector2(lerpf(p.x,16,reach),p.y),Vector2(lerpf(p.x,464,reach),p.y),c,fade)
+		if kind in [COLUMN,CROSS]:
+			beam(Vector2(p.x,lerpf(p.y,LIMIT,reach)),Vector2(p.x,lerpf(p.y,drain_y(p.x),reach)),c,fade)
+	for cell in damage_marks:
+		var mark = damage_marks[cell]
+		var t = mark[1]/MARK_TIME
+		var p = center(cell)
+		p.y = maxf(LIMIT+11,p.y-20-24*t)
+		var fade = 1.0-t*t
+		var text = "-%d"%mark[0]
+		label(text,p.x,p.y+1,17,Color(INK,fade))
+		label(text,p.x,p.y,16,Color(Color.WHITE,fade))
+
 func _draw():
 	arena()
 	for cell in blocks:
 		var p = center(cell)
 		if state==RISE and not active(FREEZE): p.y -= smoothstep(0,0.32,timer)*64
 		brick(p,blocks[cell])
+	draw_blasts()
 	if state==AIM: guide()
 	var tint = GOLD if active(POWER) else ICE
 	glow(ORIGIN,34,tint)
