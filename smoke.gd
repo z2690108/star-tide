@@ -116,11 +116,7 @@ func _initialize():
 	assert(ball.v.y > 0 and ball.p.y < 350)
 	while not g.move_ball(ball,g.STEP): pass
 	assert(ball.p.y >= g.drain_y(ball.p.x))
-	g.press(Vector2(420,640))
-	var aimed = g.make_ball(g.ORIGIN,g.direction*g.LAUNCH)
-	while aimed.p.y < 640: g.move_ball(aimed,g.STEP)
-	assert(absf(aimed.p.x-420)<3)
-	g.aiming = false
+	check_aim(g)
 	check_menu(g)
 	# Seeded playthroughs cover different rotations, volleys and side banks.
 	for trial in range(24):
@@ -133,8 +129,8 @@ func _initialize():
 			g.settle()
 		for turn in 12:
 			var target = Vector2(randf_range(25,455),randf_range(165,720))
-			g.press(target)
-			g.release(target)
+			g.press(Vector2(240,target.y))
+			g.release(Vector2(240+(target.x-240)*0.55,target.y))
 			for tick in 1800:
 				g._physics_process(1.0/60)
 				if g.state == g.LOST or g.state == g.AIM: break
@@ -280,6 +276,16 @@ func check_menu(g):
 	var paused = g.elapsed
 	g.press(Vector2(35,33))
 	assert(g.menu == g.Menu.PAUSE)
+	if g.DEV_MENU:
+		g.press(g.menu_button(3).get_center())
+		assert(g.menu == g.Menu.DEVELOPER)
+		for i in 2:
+			g.press(g.menu_button(i).get_center())
+			assert(g.curved == (i==1))
+			var settings = ConfigFile.new()
+			assert(settings.load(g.VIEW_SETTINGS)==OK and settings.get_value("view","curved")==g.curved)
+		g.press(g.menu_button(2).get_center())
+		assert(g.menu == g.Menu.PAUSE)
 	g.press(g.menu_button(1).get_center())
 	assert(g.menu == g.Menu.HELP and g.page == 1)
 	g.press(Vector2(84,g.board_h/2+280))
@@ -382,3 +388,44 @@ func check_shake(g):
 	assert(g.board_offset()==Vector2.ZERO)
 	g.notification(g.NOTIFICATION_APPLICATION_FOCUS_IN)
 	g.reset()
+
+func check_aim(g):
+	g.reset()
+	for x in [119,361]:
+		g.press(Vector2(x,500))
+		g.release(Vector2(240,500))
+		assert(not g.aiming and g.state==g.AIM)
+	for x in [120,240,360]:
+		g.press(Vector2(x,500))
+		assert(g.aiming and g.direction==Vector2.DOWN)
+		g.point_at(Vector2(x+4,460))
+		assert(g.direction==Vector2.DOWN)
+		for side in [-1,1]:
+			for curved in [false,true]:
+				g.curved = curved
+				g.point_at(Vector2(x+side*120,500))
+				assert(is_equal_approx(g.direction.angle_to(Vector2.DOWN),side*g.MAX_ANGLE))
+				g.point_at(Vector2(x+side*62.4,500))
+				var angle = side*g.MAX_ANGLE*(0.375 if curved else 0.5)
+				assert(is_equal_approx(g.direction.angle_to(Vector2.DOWN),angle))
+		g.point_at(Vector2(x,400))
+		assert(g.cancel_hint and not g.cancel_ready)
+		g.release(Vector2(x,320))
+		assert(g.state==g.AIM and g.wave==1 and g.pending==0 and not g.aiming)
+	g.press(Vector2(230,500))
+	g.point_at(Vector2(250,300))
+	assert(g.cancel_ready)
+	g.point_at(Vector2(250,500))
+	assert(not g.cancel_ready)
+	var d = g.direction
+	g.release(Vector2(250,500))
+	assert(g.state==g.FLIGHT and g.direction==d and d.x>0)
+	g.notification(g.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	g.notification(g.NOTIFICATION_APPLICATION_FOCUS_IN)
+	assert(g.direction==d)
+	g.reset()
+	g.press(Vector2(240,500))
+	g.notification(g.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	g.release(Vector2(240,500))
+	assert(g.state==g.AIM and not g.aiming)
+	g.notification(g.NOTIFICATION_APPLICATION_FOCUS_IN)

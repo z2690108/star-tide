@@ -62,9 +62,24 @@ var delay = 0.0
 var timer = 0.0
 var elapsed = 0.0
 var clock = 0.0
+# 距离使用球场宽度和可见高度的比例，横屏留白不计入滑动范围。
+const AIM_WIDTH = 480.0
+const AIM_RANGE = 0.25
+const DEAD_ZONE = 0.01
+const CANCEL_START = 0.10
+const CANCEL_DISTANCE = 0.20
+const MAX_ANGLE = 1.46
+const DEV_MENU = true
+const DEFAULT_CURVE = true
+var curved = DEFAULT_CURVE
+var learned = false
+var edge_hint = 0.0
+var aim_start = Vector2.ZERO
+var cancel_ready = false
+var cancel_hint = false
 var aiming = false
 var fast = false
-enum Menu { CLOSED, PAUSE, HELP, RESTART }
+enum Menu { CLOSED, PAUSE, HELP, RESTART, DEVELOPER }
 var menu = Menu.CLOSED
 var direction = Vector2.DOWN
 
@@ -97,14 +112,21 @@ func _notification(what):
 		view_active = true
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED]:
 		view_active = false
+		touch_id = -1
+		if aiming: stop_aim()
 		clear_shake()
 		queue_redraw()
 
 func toggle_shake():
 	shake_enabled = not shake_enabled
 	clear_shake()
+	save_view()
+
+func save_view():
 	var settings = ConfigFile.new()
 	settings.set_value("view","shake",shake_enabled)
+	settings.set_value("view","learned",learned)
+	if DEV_MENU: settings.set_value("view","curved",curved)
 	settings.save(VIEW_SETTINGS)
 
 func kick(cell,hits,broken,direct):
@@ -128,6 +150,8 @@ func _ready():
 	var view = ConfigFile.new()
 	if view.load(VIEW_SETTINGS) == OK:
 		shake_enabled = view.get_value("view","shake",true) == true
+		learned = view.get_value("view","learned",false) == true
+		if DEV_MENU: curved = view.get_value("view","curved",DEFAULT_CURVE) == true
 	feedback = Feedback.new()
 	add_child(feedback)
 	backdrop = Node2D.new()
@@ -196,6 +220,7 @@ func restore_round() -> bool:
 	return true
 
 func finish_round():
+	stop_aim()
 	state = AIM
 	if OS.has_feature("web"): save_round()
 
@@ -222,8 +247,8 @@ func reset():
 	refresh_stats()
 	pad_flash = 0
 	pending = 0
-	direction = Vector2.DOWN
-	aiming = false
+	stop_aim()
+	edge_hint = 0.0
 	toast_time = 0
 	timer = 0
 	add_block(Vector2i(3,5),1,EXTRA)
@@ -255,7 +280,7 @@ func _input(e):
 			press(to_local(e.position))
 		elif not e.pressed and e.index == touch_id:
 			touch_id = -1
-			if e.canceled: aiming = false
+			if e.canceled and aiming: stop_aim()
 			release(to_local(e.position))
 	elif e is InputEventScreenDrag and e.index == touch_id:
 		point_at(to_local(e.position))
@@ -288,6 +313,14 @@ func press_menu(p):
 				menu = Menu.HELP
 			elif menu_button(2).has_point(p):
 				menu = Menu.RESTART
+			elif DEV_MENU and menu_button(3).has_point(p):
+				menu = Menu.DEVELOPER
+		Menu.DEVELOPER:
+			for i in 2:
+				if menu_button(i).has_point(p):
+					curved = i == 1
+					save_view()
+			if menu_button(2).has_point(p): menu = Menu.PAUSE
 		Menu.HELP:
 			if Rect2(38,board_h/2+246,404,70).has_point(p):
 				if absf(p.x-240) > 90: page = 1-page
@@ -310,7 +343,7 @@ func press(p):
 	elif p.y < 64:
 		if p.x < 82 and state != LOST:
 			clear_shake()
-			aiming = false
+			stop_aim()
 			menu = Menu.PAUSE
 			queue_redraw()
 	elif state == LOST:
@@ -318,26 +351,47 @@ func press(p):
 	elif state == FLIGHT:
 		fast = not fast
 	elif state == AIM and LIMIT < p.y and p.y < board_h-36 and 0 <= p.x and p.x <= 480:
+		if absf(p.x-ORIGIN.x) > AIM_WIDTH*(0.5-AIM_RANGE):
+			edge_hint = 1.4
+			return
+		edge_hint = 0.0
+		aim_start = p
 		aiming = true
 		point_at(p)
 
+func stop_aim():
+	aiming = false
+	cancel_ready = false
+	cancel_hint = false
+	direction = Vector2.DOWN
+	guide_dirty = true
+
 func point_at(p):
-	if aiming:
-		# Solve for the shallow launch that crosses the finger under gravity.
-		# Clamp near the top so shots always start downwards.
-		var d = p-ORIGIN
-		var speed2 = LAUNCH*LAUNCH
-		var disc = speed2*speed2 + 2*gravity*d.y*speed2 - gravity*gravity*d.x*d.x
-		var t2 = 2*d.length_squared()/maxf(1,speed2+gravity*d.y+sqrt(maxf(0,disc)))
-		var slope = atan2(d.x,d.y-gravity*t2*0.5)
-		guide_dirty = true
-		direction = Vector2.DOWN.rotated(-clampf(slope,-1.46,1.46))
+	if not aiming: return
+	var up = (aim_start.y-p.y)/board_h
+	cancel_ready = up >= CANCEL_DISTANCE or p.y <= LIMIT
+	cancel_hint = up >= CANCEL_START
+	var dx = (p.x-aim_start.x)/AIM_WIDTH
+	# 扣除死区后再归一化，两种曲线均能连续到达左右极限。
+	var t = clampf((absf(dx)-DEAD_ZONE)/(AIM_RANGE-DEAD_ZONE),0,1)
+	if curved: t = t*(0.5+0.5*t)
+	direction = Vector2.DOWN.rotated(-signf(dx)*t*MAX_ANGLE)
+	guide_dirty = true
 
 func release(p):
 	if not aiming: return
 	point_at(p)
+	if cancel_ready:
+		stop_aim()
+		return
 	aiming = false
-	if p.y <= LIMIT: return
+	cancel_hint = false
+	if not learned:
+		learned = true
+		save_view()
+	launch_volley()
+
+func launch_volley():
 	shot_index = 0
 	if feedback: feedback.launch()
 	state = FLIGHT
@@ -607,6 +661,7 @@ func _physics_process(dt):
 		if backdrop: backdrop.queue_redraw()
 	if state != LOST: elapsed += dt
 	toast_time -= dt
+	edge_hint -= dt
 	for b in blocks.values(): b.flash = maxf(0,b.flash-dt)
 	for fx in effects.duplicate():
 		fx[2] += dt
@@ -778,10 +833,11 @@ func guide():
 					last = probe.p
 			guide_paths.append([points,probe.p])
 		guide_dirty = false
+	var ink = RED if cancel_ready else ICE
 	for path in guide_paths:
 		for point in path[0]:
-			draw_circle(point,2.45,Color(ICE,0.95 if aiming else 0.48))
-		draw_arc(path[1],radius,0,TAU,32,ICE,2,true)
+			draw_circle(point,2.45,Color(ink,0.95 if aiming else 0.48))
+		draw_arc(path[1],radius,0,TAU,32,ink,2,true)
 
 func arena():
 	for x in [28,36]: draw_line(Vector2(x,19),Vector2(x,34),PALE,4)
@@ -863,7 +919,7 @@ func action_button(rect,caption,primary=false):
 	label(caption,center.x,center.y+7,20,INK if primary else Color.WHITE)
 
 func pause_panel(mid):
-	box(Rect2(56,mid-248,368,496),Color("101932"),Color("435581"),24)
+	box(Rect2(56,mid-248,368,566 if DEV_MENU else 496),Color("101932"),Color("435581"),24)
 	for x in [235,245]:
 		draw_line(Vector2(x,mid-213),Vector2(x,mid-191),ICE,5)
 	label("已暂停",240,mid-148,30)
@@ -872,7 +928,8 @@ func pause_panel(mid):
 	action_button(menu_button(0),"继续游戏",true)
 	action_button(menu_button(1),"帮助")
 	action_button(menu_button(2),"重新开始")
-	label("v1.5.0",240,mid+229,13,PALE)
+	if DEV_MENU: action_button(menu_button(3),"开发者")
+	label("v1.6.0",240,mid+(299 if DEV_MENU else 229),13,PALE)
 
 func overlay():
 	var mid = board_h/2
@@ -884,6 +941,15 @@ func overlay():
 		label("回合 %d   ·   最高分 %d"%[wave,best],240,mid+10,19,PALE)
 		box(Rect2(103,mid+60,274,66),ICE,ICE,18)
 		label("再来一局",240,mid+102,22,INK)
+		return
+	if menu == Menu.DEVELOPER:
+		box(Rect2(56,mid-200,368,434),Color("101932"),Color("435581"),24)
+		label("开发者",240,mid-141,28)
+		label("瞄准灵敏度曲线",240,mid-94,19,ICE)
+		label("中间更精细，向两侧逐渐加速" if curved else "滑动距离与角度成正比",240,mid-44,16,PALE)
+		action_button(menu_button(0),"线性",not curved)
+		action_button(menu_button(1),"非线性",curved)
+		action_button(menu_button(2),"返回暂停")
 		return
 	if menu == Menu.PAUSE:
 		pause_panel(mid)
@@ -897,7 +963,7 @@ func overlay():
 		return
 	box(Rect2(24,mid-327,432,654),Color("101932"),Color("435581"),20)
 	label("击碎获得 · 本局永久" if page==0 else "触碰获得 · 回合叠加",240,mid-274,23,ICE)
-	label("按住瞄准，松开发射，红线上方取消" if page==0 else "下回合生效 · 飞行时轻触切换三倍速",240,mid-235,16,PALE)
+	label("中央按住，左右滑动瞄准，松开发射，上滑取消" if page==0 else "下回合生效 · 飞行时轻触切换三倍速",240,mid-235,16,PALE)
 	var y = mid-192
 	for k in INFO:
 		if (k in DURATION) != (page==1): continue
@@ -962,7 +1028,17 @@ func _draw():
 		if state==RISE and not active(FREEZE): p.y -= smoothstep(0,0.32,timer)*64
 		brick(p+offset,blocks[cell])
 	draw_damage_marks(offset)
-	if state==AIM: guide()
+	if state==AIM:
+		guide()
+		var hint = ""
+		if cancel_ready: hint = "松手取消 · 下滑恢复"
+		elif cancel_hint: hint = "继续上滑取消"
+		elif edge_hint > 0: hint = "请在屏幕中央按住"
+		elif not learned: hint = "中央按住左右滑动 · 松开发射 · 上滑取消"
+		if hint:
+			var ink = RED if cancel_ready else ICE
+			box(Rect2(62,board_h-100,356,36),Color("101932"),Color(ink,0.55),16)
+			label(hint,240,board_h-76,16,ink)
 	var tint = GOLD if active(POWER) else ICE
 	glow(ORIGIN,34,tint)
 	draw_arc(ORIGIN,23,-PI*1.15,PI*0.15,40,tint,3,true)

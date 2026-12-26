@@ -4,6 +4,16 @@ class Forecast extends "res://main.gd":
 	func damage():
 		return (1+level.get(ATTACK,0)) * (2 if active(POWER) else 1)
 
+# 离线策略仍按目标点解算重力弹道，不依赖玩家的触摸起点或曲线设置。
+static func fire_at(g, target):
+	var d = target-g.ORIGIN
+	var speed2 = g.LAUNCH*g.LAUNCH
+	var disc = speed2*speed2 + 2*g.gravity*d.y*speed2 - g.gravity*g.gravity*d.x*d.x
+	var t2 = 2*d.length_squared()/maxf(1,speed2+g.gravity*d.y+sqrt(maxf(0,disc)))
+	var slope = atan2(d.x,d.y-g.gravity*t2*0.5)
+	g.direction = Vector2.DOWN.rotated(-clampf(slope,-g.MAX_ANGLE,g.MAX_ANGLE))
+	g.launch_volley()
+
 static func evaluate(g, target):
 	var sim = Forecast.new()
 	sim.board_h = g.board_h
@@ -11,8 +21,7 @@ static func evaluate(g, target):
 	sim.level = g.level.duplicate()
 	sim.blocks = g.blocks.duplicate(true)
 	sim.refresh_stats()
-	sim.press(target)
-	sim.release(target)
+	fire_at(sim,target)
 	for tick in 7200:
 		sim._physics_process(1.0/60)
 		if sim.state == sim.RISE: break
@@ -84,8 +93,7 @@ static func run(g, trials=8, turns=100, offset=0):
 				var before = hp(g)
 				var rows = g.rows_spawned
 				var target = aim(g,policy,rng)
-				g.press(target)
-				g.release(target)
+				fire_at(g,target)
 				for tick in 7200:
 					g._physics_process(1.0/60)
 					if g.state in [g.AIM,g.LOST]: break

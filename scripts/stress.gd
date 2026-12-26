@@ -16,8 +16,7 @@ func _initialize():
 			for x in 6: g.add_block(Vector2i(x,row),25,g.PLAIN)
 		g.count=40
 		g.level={g.MIRROR:2,g.SPLIT:2}
-		g.press(Vector2(215,380))
-		g.release(Vector2(215,380))
+		Simulator.fire_at(g,Vector2(215,380))
 		g.fast=true
 		for frame in 1800:
 			peak=max(peak,g.balls.size())
@@ -39,8 +38,7 @@ func long_game(g, run_seed):
 	var rng = RandomNumberGenerator.new()
 	for turn in 55:
 		var target = Simulator.aim(g,"high",rng)
-		g.press(target)
-		g.release(target)
+		Simulator.fire_at(g,target)
 		g.press(target)
 		assert(g.fast)
 		for frame in 2400:
