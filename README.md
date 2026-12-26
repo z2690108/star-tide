@@ -1,13 +1,24 @@
-# Star Tide · 星潮
+# 星潮 · Star Tide
 
-Godot 4.7.2 / GDScript 竖屏 2D 原型，无外部依赖。
-解压后在 Godot 项目管理器导入 project.godot，按 F5。
-点击或按空格开始，拖动或用左右方向键驾驶飞船。接金星得分，碰红色障碍结束，点击重玩。
+[浏览器试玩](https://z2690108.github.io/star-tide/) · Godot 4.7.2 · GDScript · 竖屏回合制弹球
 
-主场景 main.tscn，游戏逻辑与绘制 main.gd。运行逻辑测试用 godot --headless --script smoke.gd。
+按住场地拖动瞄准，松手向下发射，滑至红线上方松手取消。弹球撞击左右墙和底边会反弹，返回顶部自动回收。飞行时点击切换三倍速。问号可暂停并查看规则。
 
-## 多设备开发
-源码包不含 Git 历史。若从压缩包开始，可在 Windows 上使用 GitHub Desktop 从解压后的项目目录创建仓库，选择 Publish repository 并保持私有。连接 Codex 云端到该仓库后，选择同一分支继续工作。本地修改需提交并推送，云端修改合并后在电脑拉取。
+- 每点伤害计 10 分。方块归零时消失。全部球回收后方块升一格，触及红线则结束。
+- 青色 +1 从下一轮起永久增加一颗球，持续到本局结束。
+- 金色 ×2 令接下来三轮的直接撞击造成两点伤害，再次获得刷新持续时间。
+- 紫色星爆对周围八格各造成一点伤害，可连锁触发其他强化。
 
-## Web
-安装对应版本 Godot 导出模板后运行 mkdir -p web，godot --headless --export-release Web web/index.html，再运行 python3 serve.py。浏览器访问 3000 端口。
+## 开发与测试
+
+在 Godot 导入 project.godot 后按 F5。命令行首次运行先导入字体，再运行测试。Web 构建需要对应版本的单线程导出模板。
+
+```sh
+godot --headless --editor --import
+godot --headless --script smoke.gd
+mkdir -p web
+godot --headless --export-release Web web/index.html
+python3 serve.py
+```
+
+打开 http://localhost:3000/ 。Orbit.otf 为 Noto Sans CJK SC Bold 字体子集，授权见 FONT-LICENSE.txt。新增文字需更新字体子集。
