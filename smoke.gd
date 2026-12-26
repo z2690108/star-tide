@@ -17,6 +17,7 @@ func _initialize():
 		preload("res://balance/simulator.gd").run(g,trials,turns)
 		quit()
 		return
+	check_audio()
 	check_generation(g)
 	g.reset()
 	assert(g.count == 1)
@@ -177,3 +178,19 @@ func check_generation(g):
 		var bonus = g.blocks.size()-plain
 		assert(g.blocks.size() <= 6 and bonus in [0,1])
 		if slot != 2: assert(bonus == slot)
+
+func check_audio():
+	var sound = preload("res://audio/feedback.gd").new()
+	assert(sound.MUSIC.loop and sound.MUSIC.get_length() > 20)
+	assert(sound.LAUNCH.get_length() > 0 and sound.WOOD.get_length() > 0 and sound.SHATTER.get_length() > 0)
+	var first = {"hp":20}
+	var other = {"hp":3}
+	for i in 12:
+		sound.impact(first,240,true)
+		assert(first.hits == mini(i+1,5))
+	sound.impact(other,48,false)
+	assert(not other.has("hits"))
+	sound.impact(other,48,true)
+	assert(other.hits == 1 and first.hits == 5)
+	sound.music.free()
+	sound.free()

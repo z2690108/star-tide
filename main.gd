@@ -1,5 +1,7 @@
 extends Node2D
 
+const Feedback = preload("res://audio/feedback.gd")
+var feedback: Feedback
 const Difficulty = preload("res://balance/difficulty_model.gd")
 const Rewards = preload("res://balance/reward_model.gd")
 const Balance = preload("res://balance/balance_config.gd")
@@ -72,6 +74,8 @@ func layout():
 	queue_redraw()
 
 func _ready():
+	feedback = Feedback.new()
+	add_child(feedback)
 	backdrop = Node2D.new()
 	# 两张渐变代替每帧叠画 56 个大圆，减少高分屏的透明像素混合。
 	halo = GradientTexture2D.new()
@@ -194,7 +198,13 @@ func _input(e):
 		point_at(to_local(e.position))
 
 func press(p):
+	if feedback: feedback.unlock()
 	if help:
+		for i in 3:
+			if sound_button(i).has_point(p):
+				if feedback: feedback.toggle(i)
+				queue_redraw()
+				return
 		if board_h/2+243 < p.y and p.y < board_h/2+325 and absf(p.x-240)>62:
 			page = 1-page
 		else:
@@ -229,6 +239,7 @@ func release(p):
 	point_at(p)
 	aiming = false
 	if p.y <= LIMIT: return
+	if feedback: feedback.launch()
 	state = FLIGHT
 	timer = 0
 	delay = 0
@@ -253,12 +264,13 @@ func collect(cell):
 	toast_time = 0.85
 	earned[b.kind] = earned.get(b.kind,0)+DURATION.get(b.kind,1)
 
-func hit(cell,damage):
+func hit(cell,damage,direct=true):
 	if not blocks.has(cell): return
 	var b = blocks[cell]
 	if b.kind in DURATION: return
 	score += mini(b.hp,damage)*10
 	b.hp -= damage
+	if feedback: feedback.impact(b,48+64*cell.x,direct)
 	b.flash = 0.13
 	if b.hp > 0: return
 	if b.kind != PLAIN and b.kind not in TRAPS:
@@ -270,7 +282,7 @@ func hit(cell,damage):
 	for other in blocks.keys():
 		var d = cell-other
 		if (b.kind == NOVA and d.length_squared()<=2) or (b.kind in [ROW,CROSS] and d.y==0) or (b.kind in [COLUMN,CROSS] and d.x==0):
-			hit(other,1)
+			hit(other,1,false)
 
 func damage():
 	var base = 1+level.get(ATTACK,0)
@@ -337,6 +349,7 @@ func move_ball(ball: Ball,dt: float,preview=false) -> bool:
 	if p.x < 16+radius or p.x > 464-radius:
 		p.x = clampf(p.x,16+radius,464-radius)
 		v.x *= -1
+		if not preview and feedback: feedback.wall(p.x)
 	if p.y < ORIGIN.y:
 		p.y = ORIGIN.y
 		v.y = absf(v.y)*rebound
@@ -384,6 +397,7 @@ func move_ball(ball: Ball,dt: float,preview=false) -> bool:
 	# One return per ball. A child inherits the parent's spent return.
 	if not ball.used and active(PAD) and absf(p.x-240)<=22.4*level[PAD] and v.y>0 and p.y+radius>=board_h-57:
 		ball.used = true
+		if not preview and feedback: feedback.wall(p.x)
 		p.y = board_h-57-radius
 		v.y = -clampf(absf(v.y)*0.78,410,835)
 		if not preview: pad_flash = 0.25
@@ -673,6 +687,34 @@ const INFO = {
 	FLOAT:"失重   重力降低 70%",SPRING:"超级弹跳   增强反弹"
 }
 
+func sound_button(i):
+	return Rect2(38+140*i,board_h/2-397,124,54)
+
+func sound_controls():
+	for i in 3:
+		var rect = sound_button(i)
+		var p = rect.get_center()
+		var available = i != 2 or feedback.can_vibrate
+		var on = available and feedback.enabled[i]
+		var c = ICE if on else (PALE if available else Color("596681"))
+		box(rect.grow(-3),Color("101932"),Color(c,0.5),14)
+		draw_set_transform(p)
+		match i:
+			0:
+				for x in [-9,6]:
+					draw_circle(Vector2(x,7),4,c)
+					draw_line(Vector2(x+3,7),Vector2(x+3,-9),c,2.5,true)
+				draw_line(Vector2(-6,-8),Vector2(9,-10),c,3,true)
+			1:
+				draw_colored_polygon(PackedVector2Array([Vector2(-13,-4),Vector2(-8,-4),Vector2(-1,-10),Vector2(-1,10),Vector2(-8,4),Vector2(-13,4)]),c)
+				for r in [7,12]: draw_arc(Vector2.ZERO,r,-0.9,0.9,16,c,2,true)
+			2:
+				draw_rect(Rect2(-6,-11,12,22),c,false,2)
+				for side in [-1,1]:
+					for x in [10,14]: draw_line(Vector2(side*x,-6),Vector2(side*x,6),c,1.8,true)
+		if not on: draw_line(Vector2(-16,14),Vector2(16,-14),c,2.5,true)
+		draw_set_transform(Vector2.ZERO)
+
 func overlay():
 	var mid = board_h/2
 	draw_rect(Rect2(0,0,480,board_h),Color(INK,0.84))
@@ -684,6 +726,7 @@ func overlay():
 		box(Rect2(103,mid+60,274,66),ICE,ICE,18)
 		label("再来一局",240,mid+102,22,INK)
 		return
+	if feedback: sound_controls()
 	box(Rect2(24,mid-327,432,654),Color("101932"),Color("435581"),20)
 	label("击碎获得 · 本局永久" if page==0 else "触碰获得 · 回合叠加",240,mid-274,23,ICE)
 	label("按住瞄准，松开发射，红线上方取消" if page==0 else "下回合生效 · 飞行时轻触切换三倍速",240,mid-235,16,PALE)
@@ -697,7 +740,7 @@ func overlay():
 		label(INFO[k],245,y+6,17)
 		if page==1: label(str(DURATION[k]),404,y+6,16,GOLD)
 		y += 43 if page==0 else 51
-	label("v1.3.0-rc4",240,mid+235,13,PALE)
+	label("v1.3.0-rc5",240,mid+235,13,PALE)
 	label("<",84,mid+285,25,ICE)
 	label("继续",240,mid+285,22)
 	label(">",396,mid+285,25,ICE)
