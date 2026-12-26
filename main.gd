@@ -51,6 +51,12 @@ var fast = false
 var help = false
 var direction = Vector2.DOWN
 
+var guide_paths = []
+var guide_dirty = true
+var backdrop: Node2D
+var halo: GradientTexture2D
+var sky_time = 0.0
+var rim = PackedVector2Array()
 var touch_id = -1
 var toast = 0
 var toast_time = 0.0
@@ -59,17 +65,78 @@ func layout():
 	var area = get_viewport_rect().size
 	position.x = (area.x-480)/2
 	board_h = maxf(840,area.y)
+	guide_dirty = true
+	rim.clear()
+	for x in range(16,465,4): rim.append(Vector2(x,drain_y(x)))
+	if backdrop: backdrop.queue_redraw()
 	queue_redraw()
 
 func _ready():
+	backdrop = Node2D.new()
+	# 两张渐变代替每帧叠画 56 个大圆，减少高分屏的透明像素混合。
+	halo = GradientTexture2D.new()
+	halo.width = 128
+	halo.height = 128
+	halo.fill = GradientTexture2D.FILL_RADIAL
+	halo.fill_from = Vector2(0.5,0.5)
+	halo.fill_to = Vector2(1,0.5)
+	halo.gradient = Gradient.new()
+	halo.gradient.colors = PackedColorArray([Color.WHITE,Color(1,1,1,0)])
+	backdrop.show_behind_parent = true
+	add_child(backdrop)
+	backdrop.draw.connect(sky)
 	layout()
 	get_viewport().size_changed.connect(layout)
 	var save = ConfigFile.new()
 	if save.load("user://record.cfg") == OK:
 		best = save.get_value("game","best",0)
 	reset()
+	if OS.has_feature("web"): restore_round()
+
+# 仅在回合边界保存，页面重载最多重打当前一轮。Web 的 user:// 由浏览器持久化。
+const ROUND_FILE = "user://star-round-v1.dat"
+
+func save_round():
+	var file = FileAccess.open(ROUND_FILE,FileAccess.WRITE)
+	if file:
+		file.store_var([wave,rows_spawned,score,count,elapsed,level,blocks])
+		file.close()
+
+func restore_round() -> bool:
+	if not FileAccess.file_exists(ROUND_FILE): return false
+	var file = FileAccess.open(ROUND_FILE,FileAccess.READ)
+	if not file or file.get_length() < 4 or file.get_length() > 262144: return false
+	var data = file.get_var(false)
+	if not data is Array or data.size() != 7: return false
+	for i in 4:
+		if not data[i] is int or data[i] < 0: return false
+	if data[0] < 2 or data[1] >= data[0] or data[3] < 1 or data[3] > data[0]+1: return false
+	if not data[4] is float or not data[5] is Dictionary or not data[6] is Dictionary: return false
+	for k in data[5]:
+		if not k is int or k < 1 or k >= COLORS.size() or not data[5][k] is int: return false
+	for cell in data[6]:
+		var b = data[6][cell]
+		if not cell is Vector2i or not b is Dictionary: return false
+		if not b.get("hp") is int or not b.get("kind") is int or b.kind < 0 or b.kind >= COLORS.size(): return false
+		if not b.get("vertices") is PackedVector2Array or not b.get("color") is Color: return false
+		if not b.get("radius") is float or not b.get("flash") is float: return false
+	wave = data[0]
+	rows_spawned = data[1]
+	score = data[2]
+	count = data[3]
+	elapsed = data[4]
+	level = data[5]
+	blocks = data[6]
+	refresh_stats()
+	guide_dirty = true
+	return true
+
+func finish_round():
+	state = AIM
+	if OS.has_feature("web"): save_round()
 
 func reset():
+	guide_dirty = true
 	elapsed = 0.0
 	state = AIM
 	blocks.clear()
@@ -154,6 +221,7 @@ func point_at(p):
 		var disc = speed2*speed2 + 2*gravity*d.y*speed2 - gravity*gravity*d.x*d.x
 		var t2 = 2*d.length_squared()/maxf(1,speed2+gravity*d.y+sqrt(maxf(0,disc)))
 		var slope = atan2(d.x,d.y-gravity*t2*0.5)
+		guide_dirty = true
 		direction = Vector2.DOWN.rotated(-clampf(slope,-1.46,1.46))
 
 func release(p):
@@ -210,8 +278,22 @@ func damage():
 	if active(CRIT) and randf()<0.05*level[CRIT]: base *= 3
 	return base
 
-func make_ball(p,v):
-	return {"p":p,"v":v,"trail":[],"pass":3 if active(PIERCE) else 0,"inside":{},"split":active(SPLIT),"used":false}
+class Ball:
+	var p: Vector2
+	var v: Vector2
+	var trail: Array[Vector2] = []
+	var pierce_left: int
+	var inside: Dictionary = {}
+	var split: bool
+	var used := false
+
+func make_ball(p: Vector2,v: Vector2) -> Ball:
+	var ball = Ball.new()
+	ball.p = p
+	ball.v = v
+	ball.pierce_left = 3 if active(PIERCE) else 0
+	ball.split = active(SPLIT)
+	return ball
 
 func tracks():
 	if not active(MIRROR): return [direction]
@@ -249,7 +331,7 @@ func drain_y(x):
 
 # Aim and play share the same integrator. Preview stops at the first tile
 # and must never change health, score or rewards.
-func move_ball(ball,dt,preview=false):
+func move_ball(ball: Ball,dt: float,preview=false) -> bool:
 	var v = ball.v + Vector2.DOWN*gravity*dt
 	var p = ball.p + v*dt
 	if p.x < 16+radius or p.x > 464-radius:
@@ -258,21 +340,32 @@ func move_ball(ball,dt,preview=false):
 	if p.y < ORIGIN.y:
 		p.y = ORIGIN.y
 		v.y = absf(v.y)*rebound
-	var grid = Vector2i(roundi((p.x-48)/64),roundi((p.y-board_h+645)/64))
-	for cell in ball.inside.keys():
-		if p.distance_squared_to(center(cell)) > pow(32+radius,2):
-			ball.inside.erase(cell)
-	for x in range(grid.x-1,grid.x+2):
-		for y in range(grid.y-1,grid.y+2):
-			var cell = Vector2i(x,y)
-			if not blocks.has(cell) or ball.inside.has(cell): continue
-			var push = separation(p-center(cell),blocks[cell])
+	if not ball.inside.is_empty():
+		for cell in ball.inside.keys():
+			if p.distance_squared_to(center(cell)) > pow(32+radius,2):
+				ball.inside.erase(cell)
+	# 普通砖外接半径最大 31。先过滤不可能接触的列和行，再查字典。
+	# 碰撞后位置可能被推开，因此在循环内用最新位置判定，保持旧遍历顺序。
+	var base_y: float = board_h-645
+	var gx := roundi((p.x-48)/64)
+	var gy := roundi((p.y-base_y)/64)
+	var reach: float = 31+radius
+	for x in range(gx-1,gx+2):
+		var cx := 48+64*x
+		if absf(p.x-cx) >= reach: continue
+		for y in range(gy-1,gy+2):
+			var cy := base_y+64*y
+			if absf(p.y-cy) >= reach: continue
+			var cell := Vector2i(x,y)
+			var block = blocks.get(cell)
+			if block == null or ball.inside.has(cell): continue
+			var push = separation(p-Vector2(cx,cy),block)
 			if push.is_zero_approx(): continue
-			if blocks[cell].kind in DURATION:
+			if block.kind in DURATION:
 				if not preview: collect(cell)
 				continue
-			if ball["pass"]>0:
-				ball["pass"] -= 1
+			if ball.pierce_left>0:
+				ball.pierce_left -= 1
 				ball.inside[cell] = true
 				if not preview:
 					hit(cell,damage())
@@ -333,11 +426,12 @@ func spawn_row(row):
 		add_block(Vector2i(slots[bricks],8),1 if reward in DURATION else hp,reward)
 
 func advance():
+	guide_dirty = true
 	var frozen = active(FREEZE)
 	settle()
 	wave += 1
 	if frozen:
-		state = AIM
+		finish_round()
 		return
 	var shifted = {}
 	for cell in blocks:
@@ -347,6 +441,8 @@ func advance():
 	for cell in blocks:
 		if center(cell).y-31 <= LIMIT:
 			state = LOST
+			if OS.has_feature("web") and FileAccess.file_exists(ROUND_FILE):
+				DirAccess.remove_absolute(ROUND_FILE)
 			if score > best:
 				best = score
 				var save = ConfigFile.new()
@@ -356,12 +452,15 @@ func advance():
 	# 冻结仅推进回合计数，不能跳过奖励或提前提高难度。
 	rows_spawned += 1
 	spawn_row(rows_spawned)
-	state = AIM
+	finish_round()
 
 func _physics_process(dt):
-	if help: return
+	if help or state == LOST: return
 	pad_flash = maxf(0,pad_flash-dt)
 	clock += dt
+	if clock >= sky_time:
+		sky_time = clock+0.125
+		if backdrop: backdrop.queue_redraw()
 	if state != LOST: elapsed += dt
 	toast_time -= dt
 	for b in blocks.values(): b.flash = maxf(0,b.flash-dt)
@@ -372,20 +471,36 @@ func _physics_process(dt):
 		timer += dt
 		if timer >= 0.32: advance()
 	elif state == FLIGHT:
+		# Web 单线程只在预算内追赶倍速，始终完整执行一次物理步。
+		var started = Time.get_ticks_usec()
 		for tick in range(3 if fast else 1):
+			if tick > 0 and OS.has_feature("web") and Time.get_ticks_usec()-started >= 8000: break
 			timer += dt
 			delay -= dt
 			if pending > 0 and delay <= 0:
 				for track in tracks(): balls.append(make_ball(ORIGIN,track*LAUNCH))
 				pending -= 1
 				delay = 0.095
-			for ball in balls.duplicate():
+			# 只处理本步开始时的球，分裂子球下一步再动。按原顺序压紧存活球。
+			var initial = balls.size()
+			var kept = 0
+			for index in initial:
+				var ball: Ball = balls[index]
 				ball.trail.push_front(ball.p)
 				if ball.trail.size()>7: ball.trail.pop_back()
+				var drained = false
 				for step in 4:
 					if move_ball(ball,dt/4):
-						balls.erase(ball)
+						drained = true
 						break
+				if not drained:
+					balls[kept] = ball
+					kept += 1
+			if kept < initial:
+				for index in range(initial,balls.size()):
+					balls[kept] = balls[index]
+					kept += 1
+				balls.resize(kept)
 			if pending == 0 and balls.is_empty():
 				state = RISE
 				timer = 0
@@ -409,28 +524,27 @@ func glow(p,r,c):
 		draw_circle(p,r*i/6,Color(c,0.05))
 
 func sky():
-	draw_rect(Rect2(0,0,480,board_h),Color("040714"))
-	for i in range(28,0,-1):
-		draw_circle(Vector2(385,385),i*12,Color("6346db",0.007))
-		draw_circle(Vector2(42,585),i*11,Color("0db8ff",0.005))
+	backdrop.draw_rect(Rect2(0,0,480,board_h),Color("040714"))
+	backdrop.draw_texture_rect(halo,Rect2(49,49,672,672),false,Color("6346db",0.18))
+	backdrop.draw_texture_rect(halo,Rect2(-266,277,616,616),false,Color("0db8ff",0.13))
 	for i in 165:
 		var p = Vector2((i*163)%477,(i*i*13+i*37)%int(board_h))
 		var c = Color(PALE,0.45+0.25*sin(clock*1.7+i))
-		draw_circle(p,0.6+i%3*0.42,c)
+		backdrop.draw_circle(p,0.6+i%3*0.42,c)
 		if i%19==0:
-			draw_line(p-Vector2(0,5),p+Vector2(0,5),c)
-			draw_line(p-Vector2(4,0),p+Vector2(4,0),c)
+			backdrop.draw_line(p-Vector2(0,5),p+Vector2(0,5),c)
+			backdrop.draw_line(p-Vector2(4,0),p+Vector2(4,0),c)
 	var planet = Vector2(368,304)
-	draw_set_transform(planet,-0.36,Vector2(1,0.24))
-	draw_arc(Vector2.ZERO,104,PI,TAU,64,Color("413d80"),9,true)
-	draw_set_transform(Vector2.ZERO)
-	draw_circle(planet,63,Color("7268bc"),true,-1,true)
+	backdrop.draw_set_transform(planet,-0.36,Vector2(1,0.24))
+	backdrop.draw_arc(Vector2.ZERO,104,PI,TAU,64,Color("413d80"),9,true)
+	backdrop.draw_set_transform(Vector2.ZERO)
+	backdrop.draw_circle(planet,63,Color("7268bc"),true,-1,true)
 	for i in 25:
-		draw_circle(planet+Vector2(i*0.6,i*0.85),62-i*0.42,Color("15163a",0.15))
-	draw_set_transform(planet,-0.36,Vector2(1,0.24))
-	draw_arc(Vector2.ZERO,104,0,PI,64,Color("6961aa"),9,true)
-	draw_arc(Vector2.ZERO,112,0,PI,64,Color("8784c9"),2,true)
-	draw_set_transform(Vector2.ZERO)
+		backdrop.draw_circle(planet+Vector2(i*0.6,i*0.85),62-i*0.42,Color("15163a",0.15))
+	backdrop.draw_set_transform(planet,-0.36,Vector2(1,0.24))
+	backdrop.draw_arc(Vector2.ZERO,104,0,PI,64,Color("6961aa"),9,true)
+	backdrop.draw_arc(Vector2.ZERO,112,0,PI,64,Color("8784c9"),2,true)
+	backdrop.draw_set_transform(Vector2.ZERO)
 
 func brick(p,b):
 	var c = b.color.lerp(Color.WHITE,b.flash*5)
@@ -499,15 +613,23 @@ func icon(kind,p,r):
 	draw_set_transform(Vector2.ZERO)
 
 func guide():
-	for track in tracks():
-		var probe = make_ball(ORIGIN,track*LAUNCH)
-		var last = ORIGIN
-		for i in 480:
-			if move_ball(probe,STEP,true): break
-			if probe.p.distance_to(last)>16:
-				draw_circle(probe.p,2.45,Color(ICE,0.95 if aiming else 0.48))
-				last = probe.p
-		draw_arc(probe.p,radius,0,TAU,32,ICE,2,true)
+	if guide_dirty:
+		guide_paths.clear()
+		for track in tracks():
+			var probe = make_ball(ORIGIN,track*LAUNCH)
+			var last = ORIGIN
+			var points = PackedVector2Array()
+			for i in 480:
+				if move_ball(probe,STEP,true): break
+				if probe.p.distance_to(last)>16:
+					points.append(probe.p)
+					last = probe.p
+			guide_paths.append([points,probe.p])
+		guide_dirty = false
+	for path in guide_paths:
+		for point in path[0]:
+			draw_circle(point,2.45,Color(ICE,0.95 if aiming else 0.48))
+		draw_arc(path[1],radius,0,TAU,32,ICE,2,true)
 
 func arena():
 	for x in [28,36]: draw_line(Vector2(x,19),Vector2(x,34),PALE,4)
@@ -522,8 +644,6 @@ func arena():
 	var rail = Color("465777")
 	for x in [16,464]:
 		draw_polyline(PackedVector2Array([Vector2(x,board_h-65),Vector2(x,53),Vector2(240+(x-240)*0.17,LIMIT)]),rail,2,true)
-	var rim = PackedVector2Array()
-	for x in range(16,465,4): rim.append(Vector2(x,drain_y(x)))
 	draw_polyline(rim,rail,2,true)
 	draw_dashed_line(Vector2(16,LIMIT),Vector2(464,LIMIT),Color(RED,0.75),1.5,7)
 	label("×%d"%count,303,69,16,ICE)
@@ -577,13 +697,12 @@ func overlay():
 		label(INFO[k],245,y+6,17)
 		if page==1: label(str(DURATION[k]),404,y+6,16,GOLD)
 		y += 43 if page==0 else 51
-	label("v1.3.0-rc2",240,mid+235,13,PALE)
+	label("v1.3.0-rc3",240,mid+235,13,PALE)
 	label("<",84,mid+285,25,ICE)
 	label("继续",240,mid+285,22)
 	label(">",396,mid+285,25,ICE)
 
 func _draw():
-	sky()
 	arena()
 	for cell in blocks:
 		var p = center(cell)
@@ -594,10 +713,12 @@ func _draw():
 	glow(ORIGIN,34,tint)
 	draw_arc(ORIGIN,23,-PI*1.15,PI*0.15,40,tint,3,true)
 	draw_circle(ORIGIN,radius,Color.WHITE)
+	var trail_limit = 0 if balls.size()>64 else (2 if balls.size()>24 else 7)
 	for ball in balls:
-		for i in ball.trail.size():
+		for i in mini(trail_limit,ball.trail.size()):
 			draw_circle(ball.trail[i],radius*(1-i*0.12),Color(tint,0.5-i*0.065))
-		glow(ball.p,radius*2,tint)
+		if trail_limit == 7: glow(ball.p,radius*2,tint)
+		elif trail_limit: draw_circle(ball.p,radius*1.5,Color(tint,0.22))
 		draw_circle(ball.p,radius,Color.WHITE)
 	for fx in effects:
 		var u = fx[2]/0.42

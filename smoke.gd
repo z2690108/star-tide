@@ -76,7 +76,7 @@ func _initialize():
 	g.add_block(tile,5,g.EXTRA)
 	var shot = g.make_ball(g.center(tile)-Vector2(0,35),Vector2(0,500))
 	for i in 36: g.move_ball(shot,g.STEP)
-	assert(g.blocks[tile].hp==4 and shot["pass"]==2)
+	assert(g.blocks[tile].hp==4 and shot.pierce_left==2)
 	assert(g.balls.size()==2 and not g.balls[0].split)
 	g.advance()
 	g.advance()
