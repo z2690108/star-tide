@@ -92,7 +92,7 @@ body {
 		</style>
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
-<style>html,body,#canvas{touch-action:none;overscroll-behavior:none;background:#0b1029!important;-webkit-user-select:none}</style><script>window.addEventListener('webglcontextlost',function(){const b=document.createElement('button');b.textContent='画面中断，点此重新加载';b.style.cssText='position:fixed;top:44%;left:10%;width:80%;padding:18px;background:#61ffdb;color:#080e26;border:0;border-radius:14px;font-size:17px;z-index:9999';b.onclick=()=>location.reload();document.body.appendChild(b)},{capture:true,once:true})</script>
+<style>html,body,#canvas{touch-action:none;overscroll-behavior:none;background:#0b1029!important;-webkit-user-select:none}</style><script>window.starTideHaptics={supported:typeof navigator.vibrate==='function',pulse(ms,broken){if(this.supported)navigator.vibrate(broken?[22,28,15]:ms)}};window.addEventListener('webglcontextlost',function(){const b=document.createElement('button');b.textContent='画面中断，点此重新加载';b.style.cssText='position:fixed;top:44%;left:10%;width:80%;padding:18px;background:#61ffdb;color:#080e26;border:0;border-radius:14px;font-size:17px;z-index:9999';b.onclick=()=>location.reload();document.body.appendChild(b)},{capture:true,once:true})</script>
 	</head>
 	<body>
 		<canvas id="canvas">
@@ -111,7 +111,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":93560,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":433668,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
