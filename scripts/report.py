@@ -8,7 +8,8 @@ import pressure
 
 POLICIES = ("high", "priority", "search", "random")
 SEEDS = range(1000, 1008)
-LIMIT = 50
+CHECKPOINTS = (40, 50, 100, 200, 300)
+LIMIT = CHECKPOINTS[-1]
 
 
 def outcomes(games):
@@ -28,7 +29,7 @@ def outcomes(games):
     def survived(turn):
         return sum(r["turn"] - r["lost"] >= turn for r in ends)
 
-    return (survived(40), survived(50), statistics.median(r["turn"] for r in ends),
+    return ({t: survived(t) for t in CHECKPOINTS}, statistics.median(r["turn"] for r in ends),
             round(statistics.mean(r["remaining"] for r in ends), 1))
 
 
@@ -68,26 +69,28 @@ def report(current, previous=None):
     sha, stats, scores, raw = load(current)
     base, old, prior, _ = load(previous) if previous else ("无可比提交，建立基线", {}, {}, {})
     print(f"## 星潮自动测试通过\n\n本次 `{sha}`  \n基线 `{base}`\n")
-    print("Godot 4.7.2 · 480×840 · 种子 1000–1007 · 上限 50 轮 · 搜索每轮 4 个候选（首轮直射）\n")
+    print(f"Godot 4.7.2 · 480×840 · 种子 1000–1007 · 上限 {LIMIT} 轮 · 搜索每轮 4 个候选（首轮直射）\n")
     print("|压测指标|本次|基线|变化|\n|---|---:|---:|---:|")
     for key, value in stats.items():
         delta = f"{(value/old[key]-1)*100:+.1f}%" if old.get(key) else "—"
         print(f"|{key}|{value}|{old.get(key,'—')}|{delta}|")
     print("\n单次耗时受机器波动影响，需复测确认退化。无界面物理耗时不能推算手机帧率。")
-    for p, (forty, fifty, median, hp) in scores.items():
+    for p, (counts, median, hp) in scores.items():
         if p in ("high", "random"):
-            print("\n### " + ("随机参考" if p == "random" else "策略对照"))
-            print("\n|策略|40 轮存活|基线|差值 (百分点)|50 轮达标|基线|差值 (百分点)|终止轮中位数|平均剩余普通砖 HP|")
-            print("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
-        cells = [p]
-        for i, count in enumerate((forty, fifty)):
-            cells.append(rate(count))
-            if prior:
-                cells.extend([rate(prior[p][i]), f"{100*(count-prior[p][i])/len(SEEDS):+.1f}"])
-            else:
-                cells.extend(["—", "—"])
-        print("|" + "|".join(cells) + f"|{median}|{hp}|")
-    print("\n按结算后仍存活计数，达到上限仍存活的样本为右截尾。达标率不代表真人胜率，也不决定测试通过。")
+            print("\n### " + ("随机参考" if p == "random" else "各轮结算后存活率"))
+            columns = ["策略", *(f"{t} 轮" for t in CHECKPOINTS), "终止轮中位数", "平均剩余普通砖 HP"]
+            print("\n|" + "|".join(columns) + "|")
+            print("|---|" + "---:|" * (len(columns)-1))
+        print("|" + "|".join([p, *map(rate, counts.values()), str(median), str(hp)]) + "|")
+    print("\n分母为每种策略全部开局。结算失败不计当轮存活。第 300 轮仍存活为右截尾。存活率不代表真人胜率，也不决定测试通过。")
+    if prior:
+        print("\n### 存活率与基线对照\n\n|策略|轮次|本次|基线|变化（百分点）|")
+        print("|---|---:|---:|---:|---:|")
+        for p, (counts, _, _) in scores.items():
+            for turn, count in counts.items():
+                old_count = prior[p][0][turn]
+                delta = 100*(count-old_count)/len(SEEDS)
+                print(f"|{p}|{turn}|{rate(count)}|{rate(old_count)}|{delta:+.1f}|")
     print("\n### 本次分段压力\n\n```")
     pressure.summarize(raw)
     print("```")

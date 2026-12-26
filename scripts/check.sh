@@ -24,7 +24,7 @@ run_suite() (
         shift
         echo "运行 $log"
         HOME=$(mktemp -d "$root/home.XXXXXX") XDG_DATA_HOME=$(mktemp -d "$root/save.XXXXXX") \
-            timeout 15m godot --headless --resolution 480x840 "$@" > "$log" 2>&1 ||
+            timeout 30m godot --headless --resolution 480x840 "$@" > "$log" 2>&1 ||
             { tail -40 "$log"; exit 1; }
         if grep -E 'ERROR:|Assertion failed' "$log"; then exit 1; fi
     }
@@ -32,7 +32,19 @@ run_suite() (
     run_godot smoke.log --script smoke.gd
     grep -qx PASS "$dest/smoke.log"
     run_godot stress.log --script scripts/stress.gd
-    run_godot balance.log --script smoke.gd -- --balance --trials=8 --turns=50
+    # 压测完成后再并行模拟，每个进程独占一个种子与存档目录。
+    local jobs=() failed=0
+    for offset in {0..7}; do
+        run_godot "seed-$offset.log" --script smoke.gd -- --balance --trials=1 --offset="$offset" --turns=300 &
+        jobs+=("$!")
+    done
+    for pid in "${jobs[@]}"; do
+        wait "$pid" || failed=1
+    done
+    if ((failed)); then exit 1; fi
+    # 保留各进程原始日志，按种子顺序合并 CSV，报告程序再校验完整性。
+    awk '/^policy,seed,/ { if (!header++) print; next }
+         /^(high|priority|search|random),/ { print }' "$dest"/seed-*.log > "$dest/balance.log"
 )
 run_suite current "$current"
 args=("$out/current")

@@ -9,12 +9,14 @@ func _initialize():
 	root.add_child(g)
 	if "--balance" in OS.get_cmdline_user_args():
 		var trials = 8
-		var turns = 50
+		var turns = 300
+		var offset = 0
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--trials="): trials = arg.get_slice("=",1).to_int()
+			if arg.begins_with("--offset="): offset = arg.get_slice("=",1).to_int()
 			if arg.begins_with("--turns="): turns = arg.get_slice("=",1).to_int()
-		assert(trials > 0 and turns > 0)
-		preload("res://balance/simulator.gd").run(g,trials,turns)
+		assert(trials > 0 and turns > 0 and offset >= 0)
+		preload("res://balance/simulator.gd").run(g,trials,turns,offset)
 		quit()
 		return
 	check_audio()
