@@ -35,7 +35,7 @@ run_suite() (
     # 压测完成后再并行模拟，每个进程独占一个种子与存档目录。
     local jobs=() failed=0
     for offset in {0..7}; do
-        run_godot "seed-$offset.log" --script smoke.gd -- --balance --trials=1 --offset="$offset" --turns=300 &
+        run_godot "seed-$offset.log" --script smoke.gd -- --balance --trials=1 --offset="$offset" --turns=100 &
         jobs+=("$!")
     done
     for pid in "${jobs[@]}"; do

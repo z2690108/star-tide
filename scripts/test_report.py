@@ -11,19 +11,22 @@ def game(turns, lost):
 
 class ReportTest(unittest.TestCase):
     def setUp(self):
-        self.games = {seed: game(300, False) for seed in SEEDS}
+        self.games = {seed: game(100, False) for seed in SEEDS}
 
     def test_settlement(self):
-        for seed, turn in zip(SEEDS, (40, 50, 100, 200, 300)):
+        for seed, turn in zip(SEEDS, (30, 40, 50, 60, 70, 80, 90, 100)):
             self.games[seed] = game(turn, True)
-        self.assertEqual(outcomes(self.games), ({40: 7, 50: 6, 100: 5, 200: 4, 300: 3}, 250, 1))
+        self.assertEqual(outcomes(self.games), ({30: 7, 40: 6, 50: 5, 60: 4, 70: 3, 80: 2, 90: 1, 100: 0}, 65, 1))
+
+    def test_survival_at_limit(self):
+        self.assertEqual(outcomes(self.games)[0], dict.fromkeys(range(30, 101, 10), 8))
 
     def test_old_limit_is_incomplete(self):
         self.games[1000] = game(50, False)
         self.assertRaises(ValueError, outcomes, self.games)
 
     def test_over_limit(self):
-        self.games[1000] = game(301, True)
+        self.games[1000] = game(101, True)
         self.assertRaises(ValueError, outcomes, self.games)
 
     def test_missing_seed(self):

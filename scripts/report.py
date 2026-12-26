@@ -8,7 +8,7 @@ import pressure
 
 POLICIES = ("high", "priority", "search", "random")
 SEEDS = range(1000, 1008)
-CHECKPOINTS = (40, 50, 100, 200, 300)
+CHECKPOINTS = tuple(range(30, 101, 10))
 LIMIT = CHECKPOINTS[-1]
 
 
@@ -82,7 +82,7 @@ def report(current, previous=None):
             print("\n|" + "|".join(columns) + "|")
             print("|---|" + "---:|" * (len(columns)-1))
         print("|" + "|".join([p, *map(rate, counts.values()), str(median), str(hp)]) + "|")
-    print("\n分母为每种策略全部开局。结算失败不计当轮存活。第 300 轮仍存活为右截尾。存活率不代表真人胜率，也不决定测试通过。")
+    print(f"\n分母为每种策略全部开局。结算失败不计当轮存活。第 {LIMIT} 轮仍存活为右截尾。存活率不代表真人胜率，也不决定测试通过。")
     if prior:
         print("\n### 存活率与基线对照\n\n|策略|轮次|本次|基线|变化（百分点）|")
         print("|---|---:|---:|---:|---:|")

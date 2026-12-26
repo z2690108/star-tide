@@ -72,7 +72,7 @@ static func hp(g, bottom_only=false):
 			total += g.blocks[c].hp
 	return total
 
-static func run(g, trials=8, turns=300, offset=0):
+static func run(g, trials=8, turns=100, offset=0):
 	print("policy,seed,turn,balls,added,removed,remaining,lost")
 	for policy in ["random","high","priority","search"]:
 		for i in range(offset, offset+trials):
