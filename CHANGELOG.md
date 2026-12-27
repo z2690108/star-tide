@@ -1,5 +1,11 @@
 # 星潮版本记录
 
+## v1.9.0 · ST-015 潮声
+
+- 从 b1abdc0 保留 e0cf51d 的交接记录。加入同谱五章、受损分层、奖励、机关与失守短句。保留物理、计分、失败阈值、关卡生成、增益和存档格式。旧配乐保留在源码中。
+- 变更 main.gd、audio/feedback.gd、audio/web_music.js、audio/tide/、art/tide.gd、art/envelope.gd、export_presets.cfg、scripts/tidesong.py、scripts/music_envelope.py、scripts/audio_replay.gd 及其 UID、smoke.gd。声音来源、事件和回滚见 [AUDIO.md](AUDIO.md)。
+- Godot 回归和 [main 策略对照](https://github.com/z2690108/star-tide/actions/runs/52130258800) 通过，线上包与暂停页已核对。默认 Web Sample 长轨换章滞后，Stream 在低帧率下断音，故采用独立 Web Audio 时钟与异步解码。实体手机听感、Safari、长局与系统中断尚待验收。
+
 ## v1.8.1-rc2 · ST-014 连击反馈与移动端精修
 
 - 基于 rc1 后的交接提交 bdd3a3c，按顺序检查、应用 01-effects.patch 和 02-interface.patch。沿用 C 稿、Space Grotesk 600、五章材质与转场。无关卡、物理规则、数值、配乐和操作改动。

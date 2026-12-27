@@ -1,6 +1,12 @@
-# 星潮开发交接 · v1.8.1-rc2
+# 星潮开发交接 · v1.9.0
 
-## ST-014 · rc2 已发布，等待移动端验收
+## ST-015 · 潮声已上线，等待听感和真机验收
+
+基于 rc2，保留后续有效文档。没有可编辑的旧谱，采用一份原创总谱、共用伴奏与五个旋律声部。碰撞沿用 ST-001 音级，失守取现场混合权重。新局、存档恢复和预览不补播失守。保留旧资源供对照。总谱、事件、解码与[复测说明](AUDIO.md) 已提交。回退使用上一对标签。
+
+公开首页已比对 PCK 和暂停页。Godot 4.7.2 的 smoke、压力、8 项统计测试、[分支 CI](https://github.com/z2690108/star-tide/actions/runs/52129960016) 和 [main 对照](https://github.com/z2690108/star-tide/actions/runs/52130258800) 通过。四策略 × 八个里程碑均与基线相同，镜像分裂、连锁、叠加、三倍速和第 40 轮存档恢复通过。真实设备上仍需检查耳机和扬声器、Safari 安全区、首次播放、后台音频恢复、长局内存与高密度卡顿。下一步按听感反馈调音，保留总谱事件及玩法基线。
+
+## ST-014 · rc2 历史，移动端仍待验收
 
 [验收图集与正常、三倍速录像](https://github.com/z2690108/star-tide/blob/st-014-review/RC2/README.md)。本次按顺序应用两份补丁并补齐高频命中、分裂平滑、球芯缓存与满载排版。详见 ART.md。隔离 smoke、stress、8 项统计测试及分支 CI 通过。公开试玩 PCK 与暂停页版本已核对。接下来检查 iPhone 实际安全区、密集弹射下数字和底栏可读性、帧耗时。不要把云端软件渲染等同于手机结果。
 
@@ -16,7 +22,10 @@ ST-006 已验收。ST-003 经 st-003-ci 分支开发，核心提交 `a7bd08c` �
 
 | 核对项 | 本次交接基线 |
 |---|---|
-| 公开测试版 | [v1.8.1-rc2](https://github.com/z2690108/star-tide/tree/v1.8.1-rc2) 源码 `b1abdc0` |
+| 公开测试版 | [v1.9.0](https://github.com/z2690108/star-tide/tree/v1.9.0) 源码 `7b745f7`，ST-015 待验收 |
+| 网页构建 | [web-v1.9.0](https://github.com/z2690108/star-tide/tree/web-v1.9.0) 对应 gh-pages `aaa08b3` |
+| v1.9.0 发布包 index.pck SHA-256 | `777e40097fb28ee7c006792cc68d3b79964c2a4dfc04dc0f2e3a075331e8e7e9` |
+| 上版 | [v1.8.1-rc2](https://github.com/z2690108/star-tide/tree/v1.8.1-rc2) 源码 `b1abdc0` |
 | 网页构建 | [web-v1.8.1-rc2](https://github.com/z2690108/star-tide/tree/web-v1.8.1-rc2) 对应 gh-pages `8021b95` |
 | v1.8.1-rc2 发布包 index.pck SHA-256 | `ff03b7f4583bc831bd0aed061dab24a2d5014156e0935f6c1c193355a438d5ae` |
 | 上版 | [v1.8.1-rc1](https://github.com/z2690108/star-tide/tree/v1.8.1-rc1) 源码 `9d9f17c`，暂停页显示完整版本 |
@@ -24,7 +33,7 @@ ST-006 已验收。ST-003 经 st-003-ci 分支开发，核心提交 `a7bd08c` �
 | v1.8.1-rc1 发布包 index.pck SHA-256 | `f896161bb0eb620bd750c9057f1661c4ca32feb45faaa95201aad73e61251a5a` |
 | 原版基线 | 源码 v1.8.0 `f0d6d7d`，网页 web-v1.8.0 `79d8fd5`，PCK `966e2ffe0a04c033e089aa5bb00c07b89413a9f61771f0a7205bf887ce1bdb1b` |
 | 上一正式版 | v1.2.0。rc1 仅作过临时预览，公开测试从 rc2 开始 |
-| 最近完成 | ST-001、ST-008 已验收。ST-004、ST-009、ST-010 已验收。ST-011、ST-012 已验收。ST-005、ST-013 待验收。ST-014 rc2 待验收 |
+| 最近完成 | ST-001、ST-008 已验收。ST-004、ST-009、ST-010 已验收。ST-011、ST-012 已验收。ST-005、ST-013 待验收。ST-014 rc2 与 ST-015 待验收 |
 
 ## v1.8.1-rc1 · 上线核验
 
@@ -112,7 +121,7 @@ ST-010 的星爆、横扫、纵击、十字使用同补行普通砖血量范围�
 - Web 结算后将当前局写入 user://star-round-v1.dat，重载从上一次成功持久化的回合边界恢复，失败删除。文件只存本浏览器，结构不兼容时需升级文件名或迁移。画面中断按钮由 export_presets.cfg 的 WebGL 上下文丢失事件触发。
 - 在导入项目后用 `XDG_DATA_HOME="$(mktemp -d)" godot --headless --script scripts/stress.gd` 测 6 组多球压力和 3 局持续加速。测试使用独立存档目录。另需真机复测 iPhone Chrome 第 40 轮前后、切后台及恢复。不要将桌面物理计时当作手机帧率或认定重载原因。
 
-## C 方案 · 星月回响
+## rc2 及以前的 C 方案 · 星月回响
 
 - 原创素材来自 Sound 的 C 版试听原轨。audio/moon.ogg 由约 20.83 秒乐段交叉淡化接环，导入设置 loop=true。launch、wood、break 为单独剪辑的发射、木质撞击和碎裂采样。第一次触摸或点击后请求播放。
 - audio/feedback.gd 管理音乐与 6 个复用音效声部。每块砖的 hits 随砖升行并写进原回合存档。旧档默认 0。每球独立推进五声音阶，同砖连击最多额外提高两级。机关间接伤害不叠加。音高 ±1.2%、增益 ±0.65 dB、横向位置 ±12 像素使用独立随机源。音效按真实时间限频，避免三倍速时堆积。
