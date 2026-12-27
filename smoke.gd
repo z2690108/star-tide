@@ -118,6 +118,7 @@ func _initialize():
 	assert(ball.p.y >= g.drain_y(ball.p.x))
 	check_aim(g)
 	check_visuals(g)
+	check_damage_and_density(g)
 	check_menu(g)
 	# Seeded playthroughs cover different rotations, volleys and side banks.
 	for trial in range(24):
@@ -517,4 +518,71 @@ func check_visuals(g):
 	assert(art.events.is_empty() and art.chain==0 and art.energy<0.02)
 	assert(g.score==300 and art.displayed==300)
 	g.render_fx = DisplayServer.get_name()!="headless"
+	g.reset()
+
+func check_damage_and_density(g):
+	g.reset()
+	g.render_fx=true
+	var art=g.art
+	var c=Vector2i(3,5)
+	var dt=1./60
+	var old_quality=art.quality
+	art.quality=0
+	art.quiet=true
+	g.blocks.clear()
+	g.add_block(c,1000,g.PLAIN)
+	var brick=g.blocks[c]
+	brick.vertices=PackedVector2Array()
+	brick.radius=27.
+	var p=g.center(c)
+	# 先塞满事件池。预览与实弹使用不同的球，穿透仍应保留物理接触方向。
+	for i in 8: art.contact(p,Vector2.UP,Vector2.UP,p,0,true)
+	g.level[g.PIERCE]=1
+	for preview in [true,false]:
+		var probe=g.make_ball(p+Vector2.UP*35,Vector2.DOWN*700)
+		g.move_ball(probe,g.STEP,preview)
+		if preview: assert(brick.hp==1000 and g.strike_angles.is_empty())
+	assert(brick.hp==999 and is_equal_approx(g.strike_angles[c],-PI/2))
+	for i in 12:
+		g.hit(c,1,true,null,p+Vector2.RIGHT*27)
+		assert(g.strike_angles[c]==0 and brick.flash==.13)
+		g._physics_process(dt)
+	assert(brick.hp==987)
+	g.add_block(Vector2i(1,5),3,g.ROW)
+	g.hit(Vector2i(1,5),3)
+	assert(brick.hp==984 and is_equal_approx(absf(g.strike_angles[c]),PI))
+	g.menu=g.Menu.PAUSE
+	g._physics_process(.3)
+	assert(brick.flash==.13)
+	g.menu=g.Menu.CLOSED
+	for i in 9: g._physics_process(dt)
+	assert(brick.flash==0 and brick.initial_hp==1000)
+	g.advance()
+	assert(g.strike_angles.is_empty())
+	var moved=c+Vector2i.UP
+	g.save_round()
+	g.reset()
+	assert(g.restore_round())
+	assert(g.blocks[moved].hp==984 and g.blocks[moved].initial_hp==1000 and g.blocks[moved].color==brick.color)
+	DirAccess.remove_absolute(g.ROUND_FILE)
+	art.quiet=false
+	for n in [1,23,24,25,26,64,65,100,170,24]:
+		var prev=art.density
+		g.balls.clear()
+		for i in n: g.balls.append(g.make_ball(p,Vector2.DOWN*500))
+		art.tick(dt,g)
+		assert(absf(art.density-prev)<.22)
+		for i in 24: art.sample(g.balls[0],n)
+		assert(g.balls[0].trail.size()==art.trail_limit(n))
+	g.reset()
+	g.blocks.clear()
+	for side in [-1,1]:
+		var b=g.make_ball(Vector2(240+216*side,g.ORIGIN.y+1),Vector2(side*800,-600))
+		g.move_ball(b,g.STEP)
+		assert(b.p.x==240+(224-g.radius)*side and b.p.y==g.ORIGIN.y and b.v.x*side<0 and b.v.y>0)
+	assert(art.wall_marks.size()==2)
+	art.tick(.21,g)
+	assert(art.wall_marks.is_empty())
+	art.quality=old_quality
+	g.render_fx=DisplayServer.get_name()!="headless"
 	g.reset()

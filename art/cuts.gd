@@ -29,7 +29,7 @@ func begin(fx):
 	brush.set_shader_parameter("still",fx.quiet)
 	brush.set_shader_parameter("detail",fx.quality*0.5)
 
-func add(g,p,b):
+func add(g,p,b,hit_angle):
 	var n=b.vertices.size()
 	var angle=(b.vertices[0]+b.vertices[1]).angle() if n else 0.0
 	var wear=1.0-float(b.hp)/maxi(b.hp,b.get("initial_hp",b.hp))
@@ -37,13 +37,9 @@ func add(g,p,b):
 	if g.art.quality and not g.art.quiet and g.balls.size()<=8:
 		for ball in g.balls:
 			close=maxf(close,1.0-ball.p.distance_squared_to(p)/9200.0)
-	var hit_angle=0.0
-	if b.flash>0:
-		for e in g.art.events:
-			if e.center.distance_squared_to(p)<40:
-				hit_angle=e.axis.angle() if e.p==e.center else (e.p-e.center).angle()
 	# 蓝通道区分普通、临时和常驻道具。相位来自固定格位，避开震动与上升偏移。
-	var category=0.0
+	# 普通砖以蓝通道低位传递初始位数，留出三角形与宽字的读数区。
+	var category=.02*mini(4,str(b.get("initial_hp",b.hp)).length())
 	var variation=inverse_lerp(g.AMBER.g,g.LEMON.g,b.color.g)
 	if b.kind!=g.PLAIN:
 		category=0.2 if b.kind in g.DURATION else 0.6

@@ -14,6 +14,7 @@ var blend = 1.0
 var bands = Vector3.ZERO
 var time = 0.0
 var energy = 0.0
+var density = 0.0
 var pressure = 0.0
 var sweep = 1.0
 var origin = Vector2.ZERO
@@ -21,6 +22,7 @@ var chain = 0
 var hold = 0.0
 var displayed = 0.0
 var events = []
+var wall_marks = []
 var pad_x = 240.0
 var pad_time = 1.0
 
@@ -44,9 +46,11 @@ func reset(wave,score):
 	select(wave,true)
 	displayed = score
 	events.clear()
+	wall_marks.clear()
 	chain = 0
 	hold = 0.0
 	energy = 0.0
+	density = 0.0
 	pressure = 0.0
 	sweep = 1.0
 	pad_time = 1.0
@@ -56,6 +60,8 @@ func crest():
 
 func tick(dt,g):
 	select(g.wave)
+	# 按真实帧时间追随分裂和回收，避免镜像、三倍速造成全场亮度阶跃。
+	density=lerpf(density,smoothstep(12.,80.,float(g.balls.size())),1.-exp(-dt*14.))
 	if blend<1:
 		blend = minf(1,blend+dt/Config.TRANSITION)
 		weight = smoothstep(0,1,blend)
@@ -86,6 +92,9 @@ func tick(dt,g):
 	pad_time += dt
 	displayed = lerpf(displayed,g.score,1-exp(-dt*18))
 	if absf(g.score-displayed)<0.8 or quiet: displayed=g.score
+	for i in range(wall_marks.size()-1,-1,-1):
+		wall_marks[i].age+=dt
+		if wall_marks[i].age>=.2: wall_marks.remove_at(i)
 	for i in range(events.size()-1,-1,-1):
 		events[i].age += dt
 		if events[i].age >= Config.DUST: events.remove_at(i)
@@ -103,6 +112,13 @@ func contact(p,normal,velocity,center,kind,broken,vertices=null):
 	if not quiet and (broken or kind==-2):
 		origin = p
 		sweep = 0.0
+	# 侧壁短亮段独立于碎片池，同一侧相邻碰撞合并。
+	if kind==-1 and not quiet:
+		for i in range(wall_marks.size()-1,-1,-1):
+			if wall_marks[i].p.distance_squared_to(p)<225:
+				wall_marks.remove_at(i)
+		if wall_marks.size()>=8: wall_marks.pop_front()
+		wall_marks.append({"p":p,"age":0.})
 	var limit = 3 if quiet else Config.BURSTS[quality]
 	while events.size()>=limit:
 		if not broken and kind!=-2: return
@@ -112,8 +128,8 @@ func contact(p,normal,velocity,center,kind,broken,vertices=null):
 func ink_color():
 	return numbers.TEMPERATURE[source].lerp(numbers.TEMPERATURE[index],weight)
 
-func mineral(g,p,b):
-	g.cuts.add(g,p,b)
+func mineral(g,p,b,angle):
+	g.cuts.add(g,p,b,angle)
 	numbers.draw(g,p,b,ink_color())
 
 # 用历史样点间的四边形保留折点。只扰动外缘和逸散微尘，不平滑穿墙。
@@ -121,21 +137,21 @@ var strip = PackedVector2Array([Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.Z
 var inks = PackedColorArray([Color.WHITE,Color.WHITE,Color.WHITE,Color.WHITE])
 var uv = PackedVector2Array()
 
+func trail_limit(count):
+	var load=smoothstep(12.,86.,float(count))
+	return 3 if quiet else roundi(lerpf(Config.SAMPLES[quality],2.,load))
+
 func sample(ball,count):
-	if count>64:
-		ball.trail.clear()
-		return
-	var n = 3 if quiet or count>24 else Config.SAMPLES[quality]
+	var n=trail_limit(count)
 	ball.trail.push_front(ball.p)
 	while ball.trail.size()>n: ball.trail.pop_back()
 
 func ribbon(g,ball,offset,c):
-	if g.balls.size()>64: return
 	var speed = clampf(ball.v.length()/970,0.0,1.0)
 	var n = mini(ball.trail.size(),int(3+speed*Config.SAMPLES[quality]))
 	var a = ball.p+offset
 	var right = ball.v.normalized().orthogonal()*g.radius*(0.53-0.18*speed)
-	var ink = Color(c,0.42+speed*0.42)
+	var ink = Color(c,(0.42+speed*0.42)*(1.-density*.68))
 	for i in n:
 		var b = ball.trail[i]+offset
 		if a.distance_squared_to(b)<0.01: continue
@@ -152,7 +168,7 @@ func ribbon(g,ball,offset,c):
 		inks[2]=dim
 		inks[3]=dim
 		g.draw_primitive(strip,inks,uv)
-		if i%5==3 and g.balls.size()<12 and not quiet:
+		if i%5==3 and density<.12 and quality>0 and not quiet:
 			var dust = b+next*(3.0*sin(time*8+i*4+b.x*0.04))
 			g.draw_line(dust,dust+(a-b)*0.23,Color(c,u*0.7),1,true)
 		right=next
@@ -265,6 +281,5 @@ func paddle(g,width):
 	for tip in [left,right]: g.draw_circle(tip,2.3,ink)
 
 func corner(ball,p,count):
-	if count<=64:
-		ball.trail.push_front(p)
-		if ball.trail.size()>Config.SAMPLES[quality]: ball.trail.pop_back()
+	ball.trail.push_front(p)
+	if ball.trail.size()>trail_limit(count): ball.trail.pop_back()

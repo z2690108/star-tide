@@ -64,7 +64,7 @@ vec3 stone(int id,vec2 p,float d,vec2 normal,float light,float spark,float near_
 		float split=q.x+0.21*sin(v*7.0)+.12*abs(sin(8.0*q.y+v))+.04*sin(20.0*q.y);
 		float crack=min(abs(split),abs(split+.56*(q.y-.6))+.08*step(q.y,.6));
 		float seam=(1.0-smoothstep(.002,.046,crack))*center;
-		float heat=seam*(.11+.85*wear+recv)*smoothstep(.2,.7,q.y);
+		float heat=seam*(.11+.43*wear+recv*.6)*smoothstep(.2,.7,q.y);
 		vec3 copper=vec3(.99,.39,.092);
 		front=mix(vec3(.075,.064,.07),vec3(.235,.15,.138),face);
 		front+=vec3(.046,.024,.011)*step(.62+.12*sin(v),dot(p,vec2(-.7,-.7)));
@@ -105,6 +105,14 @@ vec3 stone(int id,vec2 p,float d,vec2 normal,float light,float spark,float near_
 	front*=.91+.09*center;
 	polish*=.85+.15*smoothstep(0.0,.8,d);
 	return mix(front,polish,bevel);
+}
+
+// 在切面内侧生长的折线。起点只依赖原始材质，升行或换章不跳变。
+float fissure(vec2 p,vec2 axis,float d,float length_px,float aa){
+	float side=dot(p,vec2(-axis.y,axis.x));
+	float zig=abs(mod(.94*d+.2,5.6)-2.8)-1.4+.37*d;
+	float line=1.-smoothstep(.31,.76+aa,abs(side-zig));
+	return line*step(0.,dot(p,axis))*(1.-smoothstep(length_px-.8,length_px+.2,d));
 }
 
 void fragment(){
@@ -150,12 +158,39 @@ void fragment(){
 		}
 	}
 	rgb+=surface.g*center*.055;
+	if(!item && (data.z>0. || data.w>0.)){
+		float wear=clamp(data.z,0.,1.);
+		float a=surface.r*TAU;
+		// 三角形尖角较深，将材质方向对齐最近的角，留足空间让细裂延伸。
+		if(n==3.){
+			float corner=data.y+PI/3.;
+			a=corner+round((a-corner)/(TAU/3.))*(TAU/3.);
+		}
+		vec2 axis=vec2(cos(a),sin(a));
+		float depth=mix(5.2,11.4,sqrt(wear));
+		float marks=fissure(p,axis,d,depth,aa);
+		if(wear>.24){
+			vec2 branch=n==3. ? vec2(cos(a+TAU/3.),sin(a+TAU/3.)) : vec2(-axis.y,axis.x);
+			marks=max(marks,smoothstep(.24,.43,wear)*fissure(p,branch,d,depth*.82,aa));
+		}
+		if(wear>.60) marks=max(marks,smoothstep(.60,.78,wear)*fissure(p,n==3. ? vec2(cos(a-TAU/3.),sin(a-TAU/3.)) : -axis,d,depth*.87,aa));
+		float pulse=data.w*fissure(p,spot,d,7.5,aa);
+		// 留出中心读数区；小三角形的短边只容纳短裂光。
+		float safe=max(1.-smoothstep(2.2,3.45,d),smoothstep(.54,.73,length(pos)));
+		if(n==3. || surface.b>.05){
+			// 字形安全内距为 3.5。三角形仅在尖角延伸，宽数字在上下方保留裂纹。
+			float free_area=n==3. ? smoothstep(.73,.90,length(pos)) : smoothstep(9.,13.,abs(p.y));
+			safe=max(1.-smoothstep(2.45,3.5,d),free_area);
+		}
+		float strength=max(marks*(.56+.29*wear),pulse*.96);
+		rgb=mix(rgb,mix(foam.rgb,vec3(1.),.28),strength*safe*smoothstep(.25,1.3,d));
+	}
 	if(item){
 		bool dashed=surface.b<.5;
 		vec3 tint=surface.b>(dashed ? .3 : .7) ? prize.rgb : foam.rgb;
 		// 能量从同质切面逸出。亮度与扩散距离同时变化，图标和耐久保持稳定。
 		float quietness=mix(source==4 ? .70 : 1.,target==4 ? .70 : 1.,crossfade);
-		float intensity=(.21+.29*breath+.18*data.w)*quietness;
+		float intensity=(.16+.22*breath+.14*data.w)*quietness;
 		// 与八段虚线同相，外光在缺口处收窄，避免远看变成实线。
 		if(dashed && d<9.){
 			float start=still ? 0. : phase*.72;
@@ -164,7 +199,7 @@ void fragment(){
 			intensity*=1.-gap*(.90-.69*smoothstep(0.,5.,-d));
 		}
 		float outside=max(0.,-d);
-		float aura=intensity*exp(-outside/(2.6+2.2*breath))*(1.-smoothstep(8.,13.,outside));
+		float aura=intensity*exp(-outside/(2.4+1.8*breath))*(1.-smoothstep(8.,13.,outside));
 		vec3 inside=rgb*.86+tint*intensity*.44*exp(-max(0.,d)*.28);
 		rgb=mix(tint,inside,mask);
 		mask=mix(aura,1.,mask);

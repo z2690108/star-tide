@@ -89,13 +89,17 @@ var guide_paths = []
 var guide_dirty = true
 var backdrop: Node2D
 var cuts
+# 每格只记最近一次命中。与限额粒子池分开，不进存档。
+var strike_angles = {}
 var underlay
 const Tide = preload("res://art/tide.gd")
 const Ocean = preload("res://art/ocean.gd")
 var art = Tide.new()
 var halo: GradientTexture2D
+var disk: GradientTexture2D
 
 var rim = PackedVector2Array()
+var warning_dashes = PackedVector2Array()
 var touch_id = -1
 var toast = 0
 var toast_time = 0.0
@@ -105,6 +109,11 @@ func layout():
 	position.x = (area.x-480)/2
 	board_h = maxf(840,area.y)
 	guide_dirty = true
+	# 亚像素画幅下也绘制抗锯齿警戒线，判定仍使用原始 LIMIT。
+	warning_dashes.clear()
+	for x in range(27,456,12):
+		warning_dashes.append(Vector2(x,LIMIT))
+		warning_dashes.append(Vector2(x+6,LIMIT))
 	rim.clear()
 	for x in range(16,465,4): rim.append(Vector2(x,drain_y(x)))
 	if backdrop and backdrop.is_node_ready(): backdrop.sync(art,board_h)
@@ -176,6 +185,10 @@ func _ready():
 	halo.fill_to = Vector2(1,0.5)
 	halo.gradient = Gradient.new()
 	halo.gradient.colors = PackedColorArray([Color.WHITE,Color(1,1,1,0)])
+	# 缓存带窄抗锯齿边缘的圆片，白芯和章节色共用纹理，避免每球反复细分圆形。
+	disk=halo.duplicate()
+	disk.gradient=halo.gradient.duplicate()
+	disk.gradient.offsets=PackedFloat32Array([.84,1.])
 	backdrop.show_behind_parent = true
 	add_child(backdrop)
 	underlay=preload("res://art/underlay.gd").new()
@@ -238,6 +251,8 @@ func restore_round() -> bool:
 	elapsed = data[4]
 	level = data[5]
 	blocks = data[6]
+	strike_angles.clear()
+	for brick_data in blocks.values(): brick_data.flash=0.0
 	refresh_stats()
 	guide_dirty = true
 	return true
@@ -248,6 +263,7 @@ func finish_round():
 	if OS.has_feature("web"): save_round()
 
 func reset():
+	strike_angles.clear()
 	art.reset(1,0)
 	clear_shake()
 	menu = Menu.CLOSED
@@ -473,7 +489,7 @@ func collect(cell):
 	toast_time = 0.85
 	earned[b.kind] = earned.get(b.kind,0)+DURATION.get(b.kind,1)
 
-func hit(cell,damage,direct=true,ball: Ball=null,point=Vector2.INF,outgoing=Vector2.ZERO):
+func hit(cell,damage,direct=true,ball: Ball=null,point=Vector2.INF,outgoing=Vector2.ZERO,source_cell=null):
 	if not blocks.has(cell): return
 	var b = blocks[cell]
 	if b.kind in DURATION: return
@@ -488,6 +504,14 @@ func hit(cell,damage,direct=true,ball: Ball=null,point=Vector2.INF,outgoing=Vect
 		if point==Vector2.INF: point=at
 		var axis = outgoing.normalized() if ball else (at-art.origin).normalized()
 		if axis.is_zero_approx(): axis=Vector2.UP
+		if b.hp>0:
+			# 直接碰撞取表面点，连锁来自施伤机关，缺失接触信息时复用材质方向。
+			if source_cell!=null:
+				strike_angles[cell]=Vector2(source_cell-cell).angle()
+			else:
+				strike_angles[cell]=(point-at).angle() if point!=at else b.color.g*TAU
+		else:
+			strike_angles.erase(cell)
 		art.contact(point,axis,ball.v if ball else axis*520,at,b.kind,b.hp<=0,b.vertices)
 	if feedback:
 		kick(cell,b.get("hits",0),b.hp<=0,direct)
@@ -507,7 +531,7 @@ func hit(cell,damage,direct=true,ball: Ball=null,point=Vector2.INF,outgoing=Vect
 	for other in blocks.keys():
 		var d = cell-other
 		if (b.kind == NOVA and d.length_squared()<=2) or (b.kind in [ROW,CROSS] and d.y==0) or (b.kind in [COLUMN,CROSS] and d.x==0):
-			hit(other,b.initial_hp,false)
+			hit(other,b.initial_hp,false,null,Vector2.INF,Vector2.ZERO,cell)
 
 func damage():
 	var base = 1+level.get(ATTACK,0)
@@ -620,7 +644,7 @@ func move_ball(ball: Ball,dt: float,preview=false) -> bool:
 				ball.pierce_left -= 1
 				ball.inside[cell] = true
 				if not preview:
-					hit(cell,damage(),true,ball,p,v)
+					hit(cell,damage(),true,ball,p+push-push.normalized()*radius,v)
 					split_ball(ball,p,v)
 				continue
 			var n = push.normalized()
@@ -693,6 +717,8 @@ func record_best():
 		save.save("user://record.cfg")
 
 func advance():
+	strike_angles.clear()
+	for brick_data in blocks.values(): brick_data.flash=0.0
 	guide_dirty = true
 	var frozen = active(FREEZE)
 	settle()
@@ -780,27 +806,28 @@ func label(s,x,y,size,ink=Color.WHITE):
 	var width = FONT.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
 	draw_string(FONT,Vector2(round(x-width/2),y),s,HORIZONTAL_ALIGNMENT_LEFT,-1,size,ink)
 
-func glow(p,r,c):
-	draw_texture_rect(halo,Rect2(p-Vector2.ONE*r,Vector2.ONE*r*2),false,Color(c,Tide.Config.GLOW))
+func glow(p,r,c,strength=1.0):
+	draw_texture_rect(halo,Rect2(p-Vector2.ONE*r,Vector2.ONE*r*2),false,Color(c,Tide.Config.GLOW*strength))
 
-func brick(p,b):
-	var c = item_color(b.kind).lerp(Color.WHITE,b.flash*5)
+func brick(p,b,angle):
+	var c = item_color(b.kind).lerp(Color.WHITE,b.flash*2.5)
 	if b.kind == PLAIN:
-		art.mineral(self,p,b)
+		art.mineral(self,p,b,angle)
 	else:
-		cuts.add(self,p,b)
+		cuts.add(self,p,b,angle)
 
 		if b.kind in DURATION:
 			for i in 8:
 				var start = (0.0 if art.quiet else art.time*0.72)+i*PI/4
-				draw_arc(p,25,start,start+0.52,10,Color(c,0.92),2.15,true)
+				draw_arc(p,25,start,start+0.52,10,Color(c,0.92),1.9,true)
 			icon(b.kind,p,12)
 		else:
-			draw_arc(p,26,0,TAU,64,Color(c,0.84),1.35,true)
-			for i in 4:
-				var v=Vector2.RIGHT.rotated(PI*0.25+i*PI*0.5)
-				draw_line(p+v*19.7,p+v*23.5,Color(c,0.86),1.4,true)
-			icon(b.kind,p+Vector2(0,-9),9)
+			draw_arc(p,26,0,TAU,64,Color(c,0.77),1.45,true)
+			if b.kind in TRAPS:
+				for i in 4:
+					var v=Vector2.RIGHT.rotated(PI*0.25+i*PI*0.5)
+					draw_line(p+v*20,p+v*24,Color(c,0.94),1.6,true)
+			icon(b.kind,p+Vector2(0,-9.5),9)
 			art.numbers.draw(self,p,b,art.ink_color(),true)
 
 # Reuse the same symbols in the field, duration strip and manual.
@@ -809,40 +836,63 @@ func item_color(kind):
 
 func icon(kind,p,r):
 	var c = item_color(kind)
-	draw_set_transform(p,0,Vector2.ONE*r/10)
+	draw_set_transform(p,0,Vector2.ONE*r/10.0)
 	match kind:
 		EXTRA, POWER:
 			label("+1" if kind==EXTRA else "×2",0,6,18,c)
-		NOVA, FREEZE, CRIT:
-			for i in (6 if kind==FREEZE else 8):
-				var v = Vector2.UP.rotated(i*TAU/(6 if kind==FREEZE else 8))
-				draw_line(v*(0 if kind==FREEZE else 5),v*(11 if i%2==0 or kind==FREEZE else 8),c,2,true)
-				if kind==FREEZE:
-					for a in [-0.8,0.8]: draw_line(v*6,v*6+v.rotated(a)*5,c,1.5,true)
-			if kind==CRIT: draw_circle(Vector2.ZERO,3,c)
+		NOVA:
+			for i in 8:
+				var v=Vector2.UP.rotated(i*PI/4)
+				draw_line(v*4,v*(11 if i%2==0 else 8),c,2.2,true)
+		FREEZE:
+			for i in 6:
+				var v=Vector2.UP.rotated(i*PI/3)
+				draw_line(Vector2.ZERO,v*11,c,1.85,true)
+				for a in [-.85,.85]: draw_line(v*5,v*5+v.rotated(a)*4.3,c,1.6,true)
+		CRIT:
+			draw_colored_polygon(PackedVector2Array([Vector2(0,-11),Vector2(3,-3),Vector2(10,0),Vector2(3,3),Vector2(0,11),Vector2(-3,3),Vector2(-10,0),Vector2(-3,-3)]),c)
+			draw_circle(Vector2(7,-7),1.8,c)
 		SIZE,GIANT:
-			draw_circle(Vector2.ZERO,5,c)
-			draw_arc(Vector2.ZERO,9,0,TAU,24,c,2,true)
-			if kind==GIANT: draw_arc(Vector2.ZERO,13,0,TAU,24,c,1,true)
-		PAD,SPRING:
-			draw_line(Vector2(-11,9),Vector2(11,9),c,3,true)
-			draw_polyline(PackedVector2Array([Vector2(-8,-4),Vector2(0,5),Vector2(8,-9)]),c,2,true)
-			if kind==SPRING: draw_line(Vector2(-6,-9),Vector2(0,-3),c,2,true)
-		SPLIT,MIRROR:
-			for x in ([-9,0,9] if kind==SPLIT else [-9,9]):
-				draw_line(Vector2(0,9),Vector2(x,-7),c,2,true)
-				draw_circle(Vector2(x,-7),3,c)
+			draw_circle(Vector2.ZERO,4.6 if kind==SIZE else 6.5,c,true,-1,true)
+			for i in 4:
+				var a=PI*.5*i
+				draw_arc(Vector2.ZERO,10.8,a-.46,a+.46,6,c,1.9,true)
+			if kind==GIANT: draw_arc(Vector2.ZERO,10.8,0,TAU,32,c,1.9,true)
+		PAD:
+			draw_line(Vector2(-11,8),Vector2(11,8),c,3,true)
+			draw_polyline(PackedVector2Array([Vector2(-8,-6),Vector2(0,3),Vector2(7,-8)]),c,2,true)
+			draw_circle(Vector2(7,-8),2.5,c)
+		SPRING:
+			for y in [-3,5]:
+				draw_polyline(PackedVector2Array([Vector2(-8,y),Vector2(0,y-6),Vector2(8,y)]),c,2.5,true)
+			draw_line(Vector2(-9,10),Vector2(9,10),c,2,true)
+		SPLIT:
+			for x in [-9,0,9]:
+				draw_line(Vector2(0,5),Vector2(x,-7),c,2,true)
+				draw_circle(Vector2(x,-7),2.6,c)
+			draw_line(Vector2(0,4),Vector2(0,11),c,2,true)
+		MIRROR:
+			for x in [-6,6]:
+				draw_line(Vector2(x,9),Vector2(x,-7),c,2.1,true)
+				draw_circle(Vector2(x,-7),3.2,c)
 		ROW,COLUMN,CROSS:
-			if kind!=COLUMN: draw_line(Vector2(-11,0),Vector2(11,0),c,3,true)
-			if kind!=ROW: draw_line(Vector2(0,-11),Vector2(0,11),c,3,true)
-			draw_circle(Vector2.ZERO,4,c)
+			for i in 4:
+				if (kind==ROW and i%2==1) or (kind==COLUMN and i%2==0): continue
+				var v=Vector2.RIGHT.rotated(i*PI/2)
+				var k=v.orthogonal()*3.2
+				draw_line(Vector2.ZERO,v*10,c,2,true)
+				draw_polyline(PackedVector2Array([v*6-k,v*10,v*6+k]),c,1.9,true)
 		FLOAT:
-			draw_circle(Vector2.ZERO,5,c)
-			draw_set_transform(p,-0.45,Vector2(r/10,r/25))
-			draw_arc(Vector2.ZERO,12,0,TAU,30,c,2,true)
-		ATTACK,PIERCE:
+			draw_circle(Vector2.ZERO,4.7,c,true,-1,true)
+			# 用浮点比例，避免小尺寸时轨道纵轴被整数除法截断。
+			draw_set_transform(p,-0.52,Vector2(r/10.0,r/22.0))
+			draw_arc(Vector2.ZERO,11,0,TAU,32,c,2.7,true)
+		ATTACK:
 			draw_colored_polygon(PackedVector2Array([Vector2(-8,0),Vector2(3,-11),Vector2(0,-2),Vector2(8,-2),Vector2(-4,11),Vector2(-1,0)]),c)
-			if kind==PIERCE: draw_line(Vector2(-11,4),Vector2(11,4),c,2,true)
+		PIERCE:
+			draw_line(Vector2(-10,1),Vector2(10,1),c,2.4,true)
+			draw_line(Vector2(0,11),Vector2(0,-9),c,2.5,true)
+			draw_polyline(PackedVector2Array([Vector2(-5,-4),Vector2(0,-10),Vector2(5,-4)]),c,2.3,true)
 	draw_set_transform(Vector2.ZERO)
 
 func guide():
@@ -873,35 +923,90 @@ func arena():
 	var tint = art.palette[2]
 	var muted = Color("afc1cd")
 	var points = str(mini(roundi(art.displayed),9999999)) if state!=LOST and menu==Menu.CLOSED else hud_score()
-	draw_string(FONT,Vector2(20,35),points,HORIZONTAL_ALIGNMENT_RIGHT,96,23,Color("e0e8ed"))
-	draw_string(FONT,Vector2(144,33),"第 %d 回合"%wave,HORIZONTAL_ALIGNMENT_LEFT,-1,16,muted)
-	var caption = Tide.Config.THEMES[art.index][0]
-	var fade = 0.64+art.crest()*0.34
+	# 左侧计分及章节，中心球数对齐发射器，右侧回合和暂停。
+	draw_string(FONT,Vector2(22,29),points,HORIZONTAL_ALIGNMENT_LEFT,-1,24,art.ink_color())
+	var caption=Tide.Config.THEMES[art.index][0]
+	var fade=.80+.17*art.crest()
+	draw_string(FONT,Vector2(23,48),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color(tint,fade*smoothstep(0,.45,art.blend)))
+	draw_string(FONT,Vector2(270,30),"第 %d 回合"%wave,HORIZONTAL_ALIGNMENT_RIGHT,128,16,muted)
+	label("×%d"%count,240,27,17,tint)
 	if art.chain>=2 and not art.quiet:
-		label("× %d"%art.chain,357,33-4*(1-art.hold),19,Color(art.palette[4],smoothstep(0,0.15,art.hold)))
-	else:
-		label(caption,357,32,13,Color(tint,fade*smoothstep(0,0.45,art.blend)))
-	for x in [442,452]: draw_line(Vector2(x,19),Vector2(x,35),muted,3)
-	var rail = Color(art.palette[3],0.34)
+		var combo="击碎 %d"%art.chain
+		draw_string(FONT,Vector2(270,51),combo,HORIZONTAL_ALIGNMENT_RIGHT,128,15,Color(art.palette[4],smoothstep(0,.15,art.hold)))
+	for x in [442,452]: draw_line(Vector2(x,19),Vector2(x,35),art.ink_color(),3.2,true)
+	# 实墙与引导斜线用不同权重。短亮标记只落在已有碰撞点。
+	var rail = Color(art.palette[3].lerp(tint,.38),.46)
 	for x in [16,464]:
-		draw_polyline(PackedVector2Array([Vector2(x,board_h-65),Vector2(x,53),Vector2(240+(x-240)*0.17,LIMIT)]),rail,1.15,true)
-	draw_polyline(rim,rail,1.25,true)
-	draw_dashed_line(Vector2(16,LIMIT),Vector2(464,LIMIT),Color(RED,0.63),1.0,6)
-	label("×%d"%count,301,68,15,tint)
+		var side=1 if x==16 else -1
+		draw_line(Vector2(x,53),Vector2(x,board_h-65),rail,1.25,true)
+		draw_line(Vector2(x,53),Vector2(240-side*41,LIMIT),Color(rail,.22),1.0,true)
+		for y in [LIMIT,board_h-65]:
+			draw_line(Vector2(x,y),Vector2(x+side*6,y),Color(tint,.75),1.6,true)
+		draw_line(Vector2(x,LIMIT+3),Vector2(x,LIMIT+20),Color(tint,.72),1.65,true)
+	if not art.quiet:
+		for event in art.wall_marks:
+			var x=event.p.x
+			var y=clampf(event.p.y,53,board_h-65)
+			var reach=8+event.age*108
+			draw_line(Vector2(x,maxf(53,y-reach)),Vector2(x,minf(board_h-65,y+reach)),Color(tint,.8*(1.-event.age/.2)),2,true)
+	draw_polyline(rim,Color(rail,.33),1.35,true)
+	draw_multiline(warning_dashes,Color(RED,.78),1.4,true)
 	if active(PAD):
 		var w = 44.8*level[PAD]
 		art.paddle(self,w)
-	var kinds = []
-	for k in level:
-		if active(k): kinds.append(k)
-	var gap = minf(37,388.0/maxi(1,kinds.size()))
-	for i in kinds.size():
-		var k = kinds[i]
-		var x = 218+(i-(kinds.size()-1)*0.5)*gap
-		icon(k,Vector2(x,board_h-22),8)
-		label(str(level[k]),x+15,board_h-16,14)
+	draw_status()
 	if state == FLIGHT:
-		label("3×" if fast else ">>",445,board_h-16,18,ICE)
+		label("3×" if fast else ">>",445,board_h-16,18,tint if fast else Color(tint,.8))
+
+const BUFFS=[ATTACK,SIZE,PAD,CRIT,POWER,PIERCE,SPLIT,MIRROR,GIANT,FREEZE,FLOAT,SPRING]
+var status_levels={}
+var slots_cache=[]
+var separator=0.0
+var double_row=false
+
+# 只在效果变化时测字。左组固定顺序，右组超宽时平分两行，不挤占倍速。
+func layout_status():
+	status_levels=level.duplicate()
+	slots_cache.clear()
+	separator=0.0
+	var permanent=[]
+	var timed=[]
+	var left_width=0.0
+	var right_width=0.0
+	for k in BUFFS:
+		if not active(k): continue
+		var value=str(level[k])
+		var w=25.0+FONT.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x
+		if k in DURATION:
+			timed.append([k,value,w])
+			right_width+=w
+		else:
+			permanent.append([k,value,w])
+			left_width+=w
+	double_row=left_width+right_width+14>396
+	var x=22.
+	for slot in permanent:
+		slots_cache.append([slot[0],slot[1],Vector2(x+9,-23)])
+		x+=slot[2]
+	var cols=ceili(timed.size()*.5) if double_row else timed.size()
+	for row in (2 if double_row else 1):
+		var group=timed.slice(row*cols,(row+1)*cols)
+		var start=414.
+		for slot in group: start-=slot[2]
+		if group and permanent:
+			separator=(x+start)*.5 if separator==0 else minf(separator,(x+start)*.5)
+		for slot in group:
+			slots_cache.append([slot[0],slot[1],Vector2(start+9,(-32+21*row) if double_row else -23)])
+			start+=slot[2]
+
+func draw_status():
+	if status_levels!=level: layout_status()
+	if separator>0:
+		draw_line(Vector2(separator,board_h-31),Vector2(separator,board_h-15),Color(art.palette[2],.48),1.3,true)
+	for slot in slots_cache:
+		var p=slot[2]+Vector2.DOWN*board_h
+		icon(slot[0],p,8.)
+		draw_string(FONT,p+Vector2(12,5),slot[1],HORIZONTAL_ALIGNMENT_LEFT,-1,15,art.ink_color())
 
 const INFO = {
 	EXTRA:"加球   本局多一球",ATTACK:"强攻   基础伤害 +1",SIZE:"巨化   半径 +10% · 最多五层",
@@ -947,14 +1052,18 @@ func sound_controls():
 func panel():
 	var rect = menu_bounds()
 	draw_rect(rect,art.palette[0].lerp(art.palette[3],0.065))
-	draw_rect(rect,Color(art.palette[2],0.23),false,1)
+	draw_rect(rect,Color(art.palette[2],0.21),false,1)
+	for side in [-1,1]:
+		var x=rect.get_center().x+side*rect.size.x*.5
+		for y in [rect.position.y,rect.end.y]:
+			draw_line(Vector2(x,y),Vector2(x-side*17,y),Color(art.palette[2],.76),1.5,true)
 
 func action_button(rect,caption,primary=false):
 	var center = rect.get_center()
 	var tint = art.palette[2]
 	if primary: draw_rect(rect,Color(tint,0.88))
 	else: draw_line(rect.end-Vector2(rect.size.x,0),rect.end,Color(tint,0.22),1)
-	label(caption,center.x,center.y+7,19,art.palette[0] if primary else Color("d2dce4"))
+	label(caption,center.x,center.y+7,19,art.palette[0] if primary else Color(art.ink_color(),.78))
 
 func pause_panel(mid):
 	panel()
@@ -968,7 +1077,7 @@ func pause_panel(mid):
 	action_button(menu_button(2),"重新开始")
 	if DEV_MENU: action_button(menu_button(3),"开发者")
 	action_button(menu_button(4),"画面设置")
-	label("v1.8.1-rc1",240,mid+299,13,PALE)
+	label("v1.8.1-rc2",240,mid+299,13,PALE)
 
 func overlay():
 	var mid = board_h/2
@@ -1019,8 +1128,10 @@ func overlay():
 			label("机关 · 击碎按初始生命造成伤害",240,y+3,17,PALE)
 			y += 42
 		icon(k,Vector2(71,y),10)
-		label(INFO[k],245,y+6,17)
-		if page==1: label(str(DURATION[k]),404,y+6,16,GOLD)
+		var parts=INFO[k].split("   ",true,1)
+		draw_string(FONT,Vector2(95,y+6),parts[0],HORIZONTAL_ALIGNMENT_LEFT,-1,17,art.ink_color())
+		draw_string(FONT,Vector2(179,y+6),parts[1],HORIZONTAL_ALIGNMENT_LEFT,-1,16,Color("becbda"))
+		if page==1: label(str(DURATION[k]),404,y+6,16,art.palette[4])
 		y += 43 if page==0 else 51
 	label("%d / 2"%(page+1),240,mid+235,15,PALE)
 	label("<",84,mid+285,25,art.palette[2])
@@ -1066,12 +1177,11 @@ func draw_damage_marks(offset):
 		draw_rect(Rect2(p.x-6*text.length(),p.y-15,12*text.length(),19),Color(INK,0.82*fade))
 		label(text,p.x,p.y,16,Color(Color.WHITE,fade))
 
-func orb(p,tint,detailed):
-	if not detailed:
-		draw_circle(p,radius,Color.WHITE)
-		return
-	draw_circle(p,radius,tint,true,-1,true)
-	draw_circle(p,radius*(0.74+art.bands.z*0.09),Color.WHITE,true,-1,true)
+func orb(p,tint):
+	var edge=Vector2.ONE*radius/.92
+	draw_texture_rect(disk,Rect2(p-edge,edge*2),false,tint)
+	var core=edge*(.74+art.bands.z*.09)
+	draw_texture_rect(disk,Rect2(p-core,core*2),false,Color.WHITE)
 
 func _draw():
 	arena()
@@ -1082,7 +1192,7 @@ func _draw():
 	for cell in blocks:
 		var p = center(cell)
 		if state==RISE and not active(FREEZE): p.y -= smoothstep(0,0.32,timer)*64
-		brick(p+offset,blocks[cell])
+		brick(p+offset,blocks[cell],strike_angles.get(cell,0.0))
 	cuts.finish()
 	draw_damage_marks(offset)
 	if state==AIM:
@@ -1093,19 +1203,28 @@ func _draw():
 		elif edge_hint > 0: hint = "请在屏幕中央按住"
 		elif not learned: hint = "中央按住左右滑动 · 松开发射 · 上滑取消"
 		if hint:
-			var ink = RED if cancel_ready else art.palette[2]
-			label(hint,240,board_h-76,16,ink)
+			var ink = RED if cancel_ready else art.ink_color()
+			label(hint,240,board_h-77,16,ink)
 	var tint = art.palette[4] if active(POWER) else art.palette[2]
 	draw_arc(ORIGIN,20,-PI*1.12,PI*0.12,40,Color(tint,0.58),1.5,true)
 	if state==AIM:
 		glow(ORIGIN,31,tint)
-		orb(ORIGIN,tint,true)
+		orb(ORIGIN,tint)
 	elif pending>0:
 		draw_circle(ORIGIN,radius,Color(tint,0.38),false,1.5,true)
 	for ball in balls:
-		art.ribbon(self,ball,offset,tint)
-		if balls.size()<=24: glow(ball.p+offset,radius*(2.7+art.energy),tint)
-		orb(ball.p+offset,tint,balls.size()<=24)
+		orb(ball.p+offset,tint)
 	if toast_time>0:
 		icon(toast,Vector2(184,60-(0 if art.quiet else 7*(1-toast_time))),11+(0 if art.quiet else sin(toast_time*3.6)*3))
 	if menu != Menu.CLOSED or state==LOST: overlay()
+
+func light_paths(canvas,offset):
+	var tint = art.palette[4] if active(POWER) else art.palette[2]
+	# 拖尾有独立的预算。密集时缩小外光，但保留章节色与白芯。
+	var density = art.density
+	var spread = radius*lerpf(2.7+art.energy,2.28,density)
+	var power = lerpf(1.0,0.55,density)
+	for ball in balls:
+		art.ribbon(canvas,ball,offset,tint)
+	for ball in balls:
+		canvas.glow(ball.p+offset,spread,tint,power)
