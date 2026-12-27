@@ -19,7 +19,8 @@ const BOUNCE = 0.63
 const STEP = 1.0 / 240
 const AMBER = Color("ffb732")
 const LEMON = Color("ffe453")
-const FONT = preload("res://Orbit.otf")
+const HAN = preload("res://Orbit.otf")
+const FONT = preload("res://fonts/SpaceGrotesk600.ttf")
 enum { AIM, FLIGHT, RISE, LOST }
 enum { PLAIN, EXTRA, POWER, NOVA, ATTACK, SIZE, PAD, CRIT, PIERCE, SPLIT, MIRROR, GIANT, FREEZE, FLOAT, SPRING, ROW, COLUMN, CROSS }
 const COLORS = [AMBER, ICE, GOLD, LILAC, RED, Color("ff985c"), ICE, RED, LILAC, Color("70cbff"), ICE, GOLD, Color("69dfff"), LILAC, ICE, RED, RED, GOLD]
@@ -153,6 +154,7 @@ func board_offset() -> Vector2:
 	return wobble*shake_power*pow(shake_left/SHAKE_TIME,2)
 
 func _ready():
+	FONT.set_fallbacks([HAN])
 	var view = ConfigFile.new()
 	if view.load(VIEW_SETTINGS) == OK:
 		shake_enabled = view.get_value("view","shake",true) == true
@@ -789,7 +791,7 @@ func brick(p,b):
 			draw_circle(p,26,Color(c,0.2))
 			draw_arc(p,26,0,TAU,48,c,1.55,true)
 			icon(b.kind,p+Vector2(0,-9),9)
-			label(str(b.hp),p.x,p.y+19,18 if b.hp<1000 else 14)
+			art.numbers.draw(self,p,b,art.numbers.TEMPERATURE[art.index],true)
 
 # Reuse the same symbols in the field, duration strip and manual.
 func item_color(kind):

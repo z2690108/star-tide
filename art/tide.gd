@@ -1,6 +1,7 @@
 extends RefCounted
 const Config = preload("res://art/direction.gd")
 const Audio = preload("res://art/envelope.gd")
+var numbers = preload("res://art/numerals.gd").new()
 var quality = 1
 var quiet = false
 var palette: Array[Color] = []
@@ -155,10 +156,7 @@ func mineral(g,p,b):
 		var end = p+start*(0.89-wear*0.47)
 		g.draw_line(edge,mid,Color(rim,0.8),1.1,true)
 		g.draw_line(mid,end,Color(rim,0.64),1.0,true)
-	var size = 19 if b.hp<10 else 16
-	if sides==3 and b.hp>=10: size=14
-	if b.hp>=1000: size=12
-	g.label(str(b.hp),p.x,p.y+round(size*0.37),size,Color("edf3f6"))
+	numbers.draw(g,p,b,numbers.TEMPERATURE[index])
 
 # 用历史样点间的四边形保留折点。只扰动外缘和逸散微尘，不平滑穿墙。
 var strip = PackedVector2Array([Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO])
