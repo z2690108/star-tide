@@ -1,5 +1,12 @@
 # 星潮版本记录
 
+## v1.9.1 · ST-016 潮声与开放式边框精修
+
+- 基于 v1.9.0 保留后续交接 7b76d7f。修复首次拖动不产生 click 时恢复挂起造成的无声，补首次发射、独立开关与后台恢复测试。
+- 新增五章环境和声、内声部和微节奏，重新生成包络。密集碰撞按实际活动量让出空间，单球空飞不再持续压低。
+- 去掉顶部斜线，细化真实墙面和顶部碰撞反光，保留危险线判定、玩法、操作、数值与存档。
+- 修改 main.gd、audio/feedback.gd、audio/web_music.js、export_presets.cfg、scripts/tidesong.py、audio/tide/ 下五个章节 Ogg、art/envelope.gd、art/tide.gd、smoke.gd，新增 scripts/test_web_audio.py。浏览器专项、压力及玩法验证见 [声音报告](AUDIO.md)，真机待验。
+
 ## v1.9.0 · ST-015 潮声
 
 - 从 b1abdc0 保留 e0cf51d 的交接记录。加入同谱五章、受损分层、奖励、机关与失守短句。保留物理、计分、失败阈值、关卡生成、增益和存档格式。旧配乐保留在源码中。
