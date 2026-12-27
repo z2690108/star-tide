@@ -586,7 +586,8 @@ func check_damage_and_density(g):
 		var b=g.make_ball(Vector2(240+216*side,g.ORIGIN.y+1),Vector2(side*800,-600))
 		g.move_ball(b,g.STEP)
 		assert(b.p.x==240+(224-g.radius)*side and b.p.y==g.ORIGIN.y and b.v.x*side<0 and b.v.y>0)
-	assert(art.wall_marks.size()==2)
+	assert(art.wall_marks.size()==4)
+	assert(art.wall_marks.filter(func(e):return e.top and e.p.y==g.ORIGIN.y).size()==2)
 	art.tick(.21,g)
 	assert(art.wall_marks.is_empty())
 	art.quality=old_quality

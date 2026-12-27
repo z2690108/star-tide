@@ -114,6 +114,8 @@ func layout():
 	for x in range(27,456,12):
 		warning_dashes.append(Vector2(x,LIMIT))
 		warning_dashes.append(Vector2(x+6,LIMIT))
+	left_edge=PackedVector2Array([Vector2(16,53),Vector2(16,108),Vector2(16,board_h-65)])
+	right_edge=PackedVector2Array([Vector2(464,53),Vector2(464,108),Vector2(464,board_h-65)])
 	rim.clear()
 	for x in range(16,465,4): rim.append(Vector2(x,drain_y(x)))
 	if backdrop and backdrop.is_node_ready(): backdrop.sync(art,board_h)
@@ -268,6 +270,7 @@ var loss_x = 240.
 
 func reset():
 	loss_time=1.
+	danger=0.
 	if feedback: feedback.restart()
 	strike_angles.clear()
 	art.reset(1,0)
@@ -459,6 +462,7 @@ func point_at(p):
 	guide_dirty = true
 
 func release(p, now_ms=Time.get_ticks_msec()):
+	if feedback and OS.has_feature("web"): feedback.unlock()
 	if not aiming: return
 	point_at(p)
 	if cancel_ready or now_ms-aim_started_ms < MIN_HOLD_MS:
@@ -626,7 +630,9 @@ func move_ball(ball: Ball,dt: float,preview=false) -> bool:
 	if p.y < ORIGIN.y:
 		p.y = ORIGIN.y
 		v.y = absf(v.y)*rebound
-		if render_fx and not preview: art.corner(ball,p,balls.size())
+		if render_fx and not preview:
+			art.corner(ball,p,balls.size())
+			if not art.quiet: art.mark_wall(p,true)
 	if not ball.inside.is_empty():
 		for cell in ball.inside.keys():
 			if p.distance_squared_to(center(cell)) > pow(32+radius,2):
@@ -770,6 +776,7 @@ func _physics_process(dt):
 	clock += dt
 	shake_left = maxf(0,shake_left-dt)
 	if render_fx:
+		update_danger(dt)
 		art.tick(dt,self)
 		backdrop.sync(art,board_h,false)
 	if state != LOST: elapsed += dt
@@ -940,6 +947,82 @@ func guide():
 func hud_score():
 	return str(mini(score,9999999))
 
+# 复用两条连续渐隐线，顶部只有实际反弹时出现短反光。
+const RAIL_WIDTH=[1.36,1.12,1.30,1.52,1.06]
+const RAIL_ALPHA=[.43,.47,.49,.37,.44]
+var left_edge=PackedVector2Array()
+var right_edge=PackedVector2Array()
+var edge_inks=PackedColorArray([Color.TRANSPARENT,Color.WHITE,Color.WHITE])
+var danger=0.
+
+func update_danger(dt):
+	var distance=180.
+	var shift=64.*smoothstep(0,.32,timer) if state==RISE and not active(FREEZE) else 0.
+	for cell in blocks:
+		if blocks[cell].kind not in DURATION:
+			distance=minf(distance,center(cell).y-31-shift-LIMIT)
+	danger=lerpf(danger,1.-smoothstep(0.,154.,distance),1.-exp(-dt*6.))
+
+func draw_edges():
+	var a=art.source
+	var b=art.index
+	var w=art.weight
+	var ink=art.palette[3].lerp(art.palette[2],.36)
+	var rail=Color(ink,lerpf(RAIL_ALPHA[a],RAIL_ALPHA[b],w))
+	var width=lerpf(RAIL_WIDTH[a],RAIL_WIDTH[b],w)
+	edge_inks[0]=Color(ink,0)
+	edge_inks[1]=rail
+	edge_inks[2]=rail
+	draw_polyline_colors(left_edge,edge_inks,width,true)
+	draw_polyline_colors(right_edge,edge_inks,width,true)
+	draw_polyline(rim,Color(ink,.28),1.25,true)
+	draw_multiline(warning_dashes,Color(RED,.45+.40*danger),1.35,true)
+	if art.quiet: return
+	for mark in art.wall_marks:
+		var t=clampf(mark.age/.20,0.,1.)
+		var p=mark.p
+		var light=art.palette[2]
+		if mark.top:
+			var half=8.+11.*t
+			draw_line(Vector2(maxf(16,p.x-half),ORIGIN.y),Vector2(minf(464,p.x+half),ORIGIN.y),Color(light,.62*(1.-t)),1.55,true)
+		else:
+			if a!=b: reflect_edge(p,t,a,light,1.-w)
+			reflect_edge(p,t,b,light,w if a!=b else 1.)
+
+func streak(p,lo,hi,ink,alpha,width):
+	var y0=maxf(ORIGIN.y,p.y+lo)
+	var y1=minf(board_h-65,p.y+hi)
+	if y1>y0:
+		draw_line(Vector2(p.x,y0),Vector2(p.x,y1),Color(ink,alpha),width,true)
+
+func reflect_edge(p,t,chapter,ink,weight):
+	var fade=(1.-t)*weight
+	match chapter:
+		0:
+			var reach=6.+25.*(1.-(1.-t)*(1.-t))
+			streak(p,-reach,reach,ink,.32*fade,2.4)
+			streak(p,reach-7,reach,ink,.61*fade,1.65)
+			streak(p,-reach,7-reach,ink,.61*fade,1.65)
+		1:
+			streak(p,-11,11,ink,.71*fade,1.6)
+			if art.quality>0:
+				var inward=1 if p.x<240 else -1
+				for i in 3:
+					var dust=p+Vector2(inward*(6+i*5),(i-1)*14)*sqrt(t)
+					if dust.y>=ORIGIN.y and dust.y<board_h-65:
+						draw_circle(dust,1.12,Color(ink,.78*fade),true,-1,true)
+		2:
+			var hot=ink.lerp(art.palette[1],t)
+			var length=6.+10.*fade
+			streak(p,-length,length,hot,.42*fade,2.5)
+			streak(p,-length*.4,length*.4,hot,.8*fade,1.65)
+		3:
+			var travel=33.*t
+			streak(p,-13.-travel,12.-travel,ink,.34*fade,2.8)
+			streak(p,-13.-travel,1.-travel,ink,.7*fade,1.3)
+		4:
+			streak(p,-9,9,ink,.7*fade*(1.-t),1.3)
+
 func arena():
 	var tint = art.palette[2]
 	var muted = Color("afc1cd")
@@ -955,23 +1038,7 @@ func arena():
 		var combo="击碎 %d"%art.chain
 		draw_string(FONT,Vector2(270,51),combo,HORIZONTAL_ALIGNMENT_RIGHT,128,15,Color(art.palette[4],smoothstep(0,.15,art.hold)))
 	for x in [442,452]: draw_line(Vector2(x,19),Vector2(x,35),art.ink_color(),3.2,true)
-	# 实墙与引导斜线用不同权重。短亮标记只落在已有碰撞点。
-	var rail = Color(art.palette[3].lerp(tint,.38),.46)
-	for x in [16,464]:
-		var side=1 if x==16 else -1
-		draw_line(Vector2(x,53),Vector2(x,board_h-65),rail,1.25,true)
-		draw_line(Vector2(x,53),Vector2(240-side*41,LIMIT),Color(rail,.22),1.0,true)
-		for y in [LIMIT,board_h-65]:
-			draw_line(Vector2(x,y),Vector2(x+side*6,y),Color(tint,.75),1.6,true)
-		draw_line(Vector2(x,LIMIT+3),Vector2(x,LIMIT+20),Color(tint,.72),1.65,true)
-	if not art.quiet:
-		for event in art.wall_marks:
-			var x=event.p.x
-			var y=clampf(event.p.y,53,board_h-65)
-			var reach=8+event.age*108
-			draw_line(Vector2(x,maxf(53,y-reach)),Vector2(x,minf(board_h-65,y+reach)),Color(tint,.8*(1.-event.age/.2)),2,true)
-	draw_polyline(rim,Color(rail,.33),1.35,true)
-	draw_multiline(warning_dashes,Color(RED,.78),1.4,true)
+	draw_edges()
 	if active(PAD):
 		var w = 44.8*level[PAD]
 		art.paddle(self,w)
@@ -1098,7 +1165,7 @@ func pause_panel(mid):
 	action_button(menu_button(2),"重新开始")
 	if DEV_MENU: action_button(menu_button(3),"开发者")
 	action_button(menu_button(4),"画面设置")
-	label("v1.9.0",240,mid+299,13,PALE)
+	label("v1.9.1",240,mid+299,13,PALE)
 
 # 失守时物理已停。这里不驱动回合时钟，也没有重开后仍能执行的回调。
 func _process(dt):

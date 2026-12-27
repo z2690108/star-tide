@@ -27,7 +27,11 @@ var priority = [0,0,0,0,0,0]
 var tails = {}
 var samples = []
 var until = {}
-var unlocked = false
+var initialized=false
+var launch_deadline=0
+var gate
+# 短音效是否真正可用，与长轨解码和音乐时钟分离。
+var unlocked=false
 var playing_loss = false
 var duck = 0.
 var loss_duck = 0.
@@ -60,15 +64,24 @@ func _ready():
 		for i in enabled.size(): enabled[i] = settings.get_value("enabled",str(i),true) == true
 	master=float(enabled[0])
 
-func unlock():
-	if web: web.resume()
-	if unlocked or DisplayServer.get_name()=="headless": return
-	unlocked=true
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval(FileAccess.get_file_as_string("res://audio/web_music.js"),true)
+		gate=JavaScriptBridge.get_interface("StarTideAudio")
+		gate.settings(enabled[0],enabled[1])
+
+func unlock():
+	if DisplayServer.get_name()=="headless": return
+	if gate:
+		gate.resume()
+		unlocked=gate.status()=="running"
+		if not gate.active(): return
+	else:
+		unlocked=true
+	if initialized: return
+	initialized=true
+	if gate and not gate.fallback():
 		web=JavaScriptBridge.get_interface("StarTideMusic")
-		if web: web.resume()
-	sync_layers(get_parent().art)
+	chapter=get_parent().art.index
 	if enabled[0] and not web: start_music()
 
 func start_music():
@@ -81,10 +94,12 @@ func start_music():
 
 func toggle(i):
 	enabled[i]=not enabled[i]
-	if i==0 and enabled[0] and unlocked: start_music()
+	if gate: gate.settings(enabled[0],enabled[1])
+	if i==0 and enabled[0] and initialized: start_music()
 	if i==1:
 		if enabled[1]: ui()
 		else:
+			launch_deadline=0
 			for player in voices: player.stop()
 			tails.clear()
 			playing_loss=false
@@ -119,10 +134,10 @@ func sync_layers(art):
 			leads[k].queue_free()
 			leads.erase(k)
 	var common=linear_to_db(master)-loss_duck if master>0. else -100.
-	music.volume_db=-5.+common-duck
-	var level=-4.+common-duck*1.18
+	music.volume_db=-5.+common-duck*.35
+	var level=-4.+common-duck
 	if web:
-		if master>0.:
+		if master>0. and gate.musicStatus()=="running":
 			for id in [-1,left,right]:
 				if not web.has(id):
 					var name="bed" if id==-1 else BANKS[id]
@@ -147,18 +162,27 @@ func sync_layers(art):
 		layer(right).volume_db=level+linear_to_db(maxf(.0001,w))
 
 func _process(dt):
-	if not unlocked: return
-	if web and web.failed():
+	if not initialized:
+		if gate and gate.active(): unlock()
+		if not initialized: return
+	if gate: unlocked=gate.status()=="running"
+	if launch_deadline>0:
+		if clock.call()>launch_deadline: launch_deadline=0
+		elif unlocked:
+			launch_deadline=0
+			emit_at("launch",240,2,-11.)
+	if web and (gate.fallback() or web.failed()):
 		web.close()
 		web=null
 		if enabled[0]: start_music()
-	if web and realign:
-		web.resume()
+	if gate and realign:
+		gate.resume()
 		realign=false
 	var game=get_parent()
 	var flying=game.state==game.FLIGHT
 	activity*=exp(-dt*2.6)
-	var goal=(1.25+1.3*minf(1.,activity)) if flying else 0.
+	# 单次普通命中积累 0.29，持续连击才让出旋律空间。低声部仅轻微退后。
+	var goal=2.85*smoothstep(.30,1.35,activity) if flying else 0.
 	duck=lerpf(duck,goal,1.-exp(-dt*(4. if goal>duck else 1.35)))
 	loss_duck=lerpf(loss_duck,7.5 if playing_loss else 0.,1.-exp(-dt*(34. if playing_loss else 4.)))
 	master=move_toward(master,float(enabled[0]),dt*6.)
@@ -179,6 +203,7 @@ func bands() -> Vector3:
 	if not enabled[0] or (not web and not music.playing): return Vector3.ZERO
 	var index=int(position()*Envelope.RATE)%Envelope.DATA[0].size()
 	if web:
+		if gate.musicStatus()!="running" or position()<=0.: return Vector3.ZERO
 		return (read_level(0,index)*web_mix.x+read_level(web_source+1,index)*web_mix.y+read_level(web_target+1,index)*web_mix.z).clamp(Vector3.ZERO,Vector3.ONE)
 	var total=read_level(0,index)*db_to_linear(music.volume_db)
 	for k in leads:
@@ -227,6 +252,11 @@ func emit_at(action,x,rank,db,group="",note=-1,bank=-1) -> bool:
 
 func launch():
 	last_note=-1
+	# 松手与浏览器实际恢复可能相隔一次事件循环。只补当前发射，绝不等音乐解码。
+	if gate: unlocked=gate.status()=="running"
+	if gate and enabled[1] and not unlocked:
+		launch_deadline=clock.call()+180
+		return
 	emit_at("launch",240,2,-11.)
 
 func wall(x):
@@ -239,7 +269,7 @@ func ui(speed=false):
 	emit_at("speed" if speed else "menu",240,1,-18.,"ui")
 
 func pickup(kind,x):
-	emit_at(kind,x,4,-7.,"reward")
+	if emit_at(kind,x,4,-7.,"reward"): activity=maxf(1.,activity)
 
 func chain(x):
 	emit_at("chain",x,3,-10.,"chain")
@@ -255,8 +285,9 @@ func impact(block,x,direct,tone=0,contacts=0):
 	if direct: block.hits=mini(step+1,MAX_HITS)
 	if not unlocked or not enabled[1]: return
 	var broken=block.hp<=0
+	if direct: activity=minf(1.5,activity+.29)
+	if broken: activity=minf(1.5,activity+.24)
 	if direct:
-		activity=minf(1.5,activity+.29)
 		var wear=1.-float(maxi(0,block.hp))/maxi(1,block.get("initial_hp",block.hp))
 		var key="hair" if wear>=.8 else ("edge" if wear>=.38 else "hit")
 		var note=note_for(tone,contacts,step)
@@ -280,6 +311,7 @@ func lost(art,x):
 			playing_loss=true
 
 func restart():
+	launch_deadline=0
 	if playing_loss:
 		for i in voices.size():
 			if priority[i]==5: tails[i]=true

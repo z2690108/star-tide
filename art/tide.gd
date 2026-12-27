@@ -93,6 +93,13 @@ func tick(dt,g):
 		events[i].age += dt
 		if events[i].age >= Config.DUST: events.remove_at(i)
 
+func mark_wall(p,top):
+	for i in range(wall_marks.size()-1,-1,-1):
+		if wall_marks[i].top==top and wall_marks[i].p.distance_squared_to(p)<225:
+			wall_marks.remove_at(i)
+	if wall_marks.size()>=8: wall_marks.pop_front()
+	wall_marks.append({"p":p,"age":0.,"top":top})
+
 func contact(p,normal,velocity,center,kind,broken,vertices=null):
 	var strength = clampf(velocity.length()/850,0.35,1.15)
 	if broken:
@@ -107,12 +114,7 @@ func contact(p,normal,velocity,center,kind,broken,vertices=null):
 		origin = p
 		sweep = 0.0
 	# 侧壁短亮段独立于碎片池，同一侧相邻碰撞合并。
-	if kind==-1 and not quiet:
-		for i in range(wall_marks.size()-1,-1,-1):
-			if wall_marks[i].p.distance_squared_to(p)<225:
-				wall_marks.remove_at(i)
-		if wall_marks.size()>=8: wall_marks.pop_front()
-		wall_marks.append({"p":p,"age":0.})
+	if kind==-1 and not quiet: mark_wall(p,false)
 	var limit = 3 if quiet else Config.BURSTS[quality]
 	while events.size()>=limit:
 		if not broken and kind!=-2: return
@@ -171,6 +173,7 @@ func ribbon(g,ball,offset,c):
 
 func render(g,offset):
 	for fx in events:
+		if fx.kind==-1: continue # 碰壁已单独绘制，避免叠加通用击碎火花。
 		var t = fx.age
 		var p = fx.p+offset
 		var center = fx.center+offset
