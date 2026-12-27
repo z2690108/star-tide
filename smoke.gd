@@ -450,6 +450,26 @@ func check_aim(g):
 	g.notification(g.NOTIFICATION_APPLICATION_FOCUS_IN)
 
 func check_visuals(g):
+	# 章节回绕只能在两个端点之间变形，余烬到极光的中点需去饱和。
+	for i in 5:
+		var fx=g.Tide.new()
+		fx.reset(i*10+1,0)
+		g.wave=i*10+11
+		fx.tick(1.8,g)
+		assert(fx.source==i and fx.index==(i+1)%5 and is_equal_approx(fx.weight,0.5))
+		if i==2: assert(fx.palette[2].s<0.001)
+		fx.tick(1.8,g)
+		assert(fx.source==fx.index and fx.weight==1)
+	# 高频连续扣血不触发普通砖的排版变化。
+	var layout_test=g.art.numbers
+	for sides in [0,3,4,5]:
+		var vertices=PackedVector2Array()
+		for j in sides: vertices.append(Vector2.UP.rotated(0.72+j*TAU/sides)*31)
+		var brick={"hp":1000,"initial_hp":1000,"radius":27 if sides==0 else 31,"vertices":vertices}
+		var plan=layout_test.fit(brick)
+		for hp in range(999,0,-1):
+			brick.hp=hp
+			assert(plan==layout_test.fit(brick))
 	g.reset()
 	var art = g.art
 	var dt = 1.0/60

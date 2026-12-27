@@ -88,6 +88,8 @@ var direction = Vector2.DOWN
 var guide_paths = []
 var guide_dirty = true
 var backdrop: Node2D
+var cuts
+var underlay
 const Tide = preload("res://art/tide.gd")
 const Ocean = preload("res://art/ocean.gd")
 var art = Tide.new()
@@ -176,6 +178,12 @@ func _ready():
 	halo.gradient.colors = PackedColorArray([Color.WHITE,Color(1,1,1,0)])
 	backdrop.show_behind_parent = true
 	add_child(backdrop)
+	underlay=preload("res://art/underlay.gd").new()
+	underlay.show_behind_parent=true
+	add_child(underlay)
+	cuts=preload("res://art/cuts.gd").new()
+	cuts.show_behind_parent=true
+	add_child(cuts)
 	backdrop.sync(art,board_h)
 	layout()
 	get_viewport().size_changed.connect(layout)
@@ -781,17 +789,20 @@ func brick(p,b):
 		art.mineral(self,p,b)
 	else:
 		draw_circle(p,26,art.palette[0])
-		draw_circle(p,21,Color(c,0.07))
+
 		if b.kind in DURATION:
 			for i in 8:
 				var start = art.time*1.3+i*PI/4
 				draw_arc(p,25,start,start+0.52,10,c,2.6,true)
 			icon(b.kind,p,12)
 		else:
-			draw_circle(p,26,Color(c,0.2))
+			draw_circle(p,26,Color(c,0.096))
 			draw_arc(p,26,0,TAU,48,c,1.55,true)
+			for i in 4:
+				var v=Vector2.RIGHT.rotated(PI*0.25+i*PI*0.5)
+				draw_line(p+v*19.7,p+v*23.5,Color(c,0.86),1.4,true)
 			icon(b.kind,p+Vector2(0,-9),9)
-			art.numbers.draw(self,p,b,art.numbers.TEMPERATURE[art.index],true)
+			art.numbers.draw(self,p,b,art.ink_color(),true)
 
 # Reuse the same symbols in the field, duration strip and manual.
 func item_color(kind):
@@ -1017,12 +1028,12 @@ func overlay():
 	label("返回暂停",240,mid+285,20)
 	label(">",396,mid+285,25,art.palette[2])
 
-func beam(a,b,c,fade):
-	draw_line(a,b,Color(c,0.20*fade),22*fade,true)
-	draw_line(a,b,Color(c,0.58*fade),5*fade,true)
-	draw_line(a,b,Color(Color.WHITE,0.8*fade),1.5*fade,true)
+func beam(canvas,a,b,c,fade):
+	canvas.draw_line(a,b,Color(c,0.20*fade),22*fade,true)
+	canvas.draw_line(a,b,Color(c,0.58*fade),5*fade,true)
+	canvas.draw_line(a,b,Color(Color.WHITE,0.8*fade),1.5*fade,true)
 
-func draw_blasts(offset):
+func draw_blasts(canvas,offset):
 	for blast in blasts:
 		var p = center(blast[0])+offset
 		var kind = blast[1]
@@ -1030,7 +1041,7 @@ func draw_blasts(offset):
 		var t = blast[2]/BLAST_TIME
 		var fade = 1.0-t*t
 		var reach = 1.0-pow(1.0-minf(t*2.5,1.0),3)
-		draw_arc(p,9+31*t,0,TAU,28,Color(c,fade),3*fade,true)
+		canvas.draw_arc(p,9+31*t,0,TAU,28,Color(c,fade),3*fade,true)
 		if kind == NOVA:
 			for x in range(-1,2):
 				for y in range(-1,2):
@@ -1038,12 +1049,12 @@ func draw_blasts(offset):
 					var dest = p+Vector2(x,y)*64
 					if dest.x<16 or dest.x>464 or dest.y<=LIMIT or dest.y>board_h-64: continue
 					var end = p.lerp(dest,reach)
-					beam(p.lerp(end,t),end,c,fade)
-					draw_arc(end,5+22*t,0,TAU,20,Color(c,fade),2,true)
+					beam(canvas,p.lerp(end,t),end,c,fade)
+					canvas.draw_arc(end,5+22*t,0,TAU,20,Color(c,fade),2,true)
 		if kind in [ROW,CROSS]:
-			beam(Vector2(lerpf(p.x,16,reach),p.y),Vector2(lerpf(p.x,464,reach),p.y),c,fade)
+			beam(canvas,Vector2(lerpf(p.x,16,reach),p.y),Vector2(lerpf(p.x,464,reach),p.y),c,fade)
 		if kind in [COLUMN,CROSS]:
-			beam(Vector2(p.x,lerpf(p.y,LIMIT,reach)),Vector2(p.x,lerpf(p.y,drain_y(p.x),reach)),c,fade)
+			beam(canvas,Vector2(p.x,lerpf(p.y,LIMIT,reach)),Vector2(p.x,lerpf(p.y,drain_y(p.x),reach)),c,fade)
 
 func draw_damage_marks(offset):
 	for cell in damage_marks:
@@ -1067,12 +1078,13 @@ func _draw():
 	arena()
 	# 图标会重置画布变换，只给球场物件传绘制偏移，HUD、判定线和输入坐标不动。
 	var offset = board_offset()
-	draw_blasts(offset)
-	art.render(self,offset)
+	underlay.queue_redraw()
+	cuts.begin(art)
 	for cell in blocks:
 		var p = center(cell)
 		if state==RISE and not active(FREEZE): p.y -= smoothstep(0,0.32,timer)*64
 		brick(p+offset,blocks[cell])
+	cuts.finish()
 	draw_damage_marks(offset)
 	if state==AIM:
 		guide()

@@ -1,5 +1,11 @@
 # 星潮开发交接 · v1.8.0 公开测试版
 
+## ST-014 第二轮 · 样稿待确认
+
+公开首页仍为 v1.8.0。独立开发分支 `st-014-material-proof`，原版 A 对应 v1.8.0，B 字体稿 `bc03e76`，C 对应本分支三章材质稿。独立 [验收图集](https://github.com/z2690108/star-tide/tree/st-014-review#readme) 放在 st-014-review，不合入 main。不要将样稿视为发布或验收。
+
+优先确认星尘、余烬、空境的文字、材质、道具辨识。保留玩法、随机序列、发射和音乐，沿用点云与轨迹。深海和极光暂用占位材质，等待方向确认后分别制作水平水光和竖向缎面，再检查五次过渡、五章各状态及真机性能。
+
 《星潮》是 Godot 4.7.2 开发的单手竖屏宇宙弹球，当前只有无限休闲模式。主要设备为 iPhone，重点复测 Chrome 和 Safari，同时支持 Windows 鼠标。[公开试玩](https://z2690108.github.io/star-tide/) · [源码仓库](https://github.com/z2690108/star-tide) · [维护约定](AGENTS.md) · [需求池](BACKLOG.md)
 
 ## 新对话先看这里

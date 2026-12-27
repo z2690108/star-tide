@@ -83,7 +83,8 @@ func sync(fx,h,force=true):
 	shader.set_shader_parameter("height_px",h)
 	shader.set_shader_parameter("water",tint)
 	shader.set_shader_parameter("foam",fx.palette[2])
-	shader.set_shader_parameter("chapter",fx.fold)
+	for key in ["source","index","weight"]:
+		shader.set_shader_parameter(key,fx.get(key))
 	shader.set_shader_parameter("audio",fx.bands)
 	shader.set_shader_parameter("charge",fx.energy)
 	shader.set_shader_parameter("bloom",fx.crest())

@@ -59,7 +59,7 @@ godot --headless --export-release Web web/index.html
 python3 serve.py
 ```
 
-打开 http://localhost:3000/ 。Orbit.otf 为 Noto Sans CJK SC Bold 字体子集，授权见 FONT-LICENSE.txt。新增文字需更新字体子集。
+打开 http://localhost:3000/ 。样稿的 Orbit.otf 为思源黑体常规子集 TideHan-Regular，数字用 Space Grotesk 600。许可证见 fonts/Han-OFL.txt 和 fonts/SpaceGrotesk-OFL.txt。FONT-LICENSE.txt 保留旧版 Noto 授权。新增文字需更新字体子集。
 
 ## 项目交接与开发记录
 

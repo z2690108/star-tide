@@ -8,8 +8,8 @@ var palette: Array[Color] = []
 var old: Array[Color] = []
 var target: Array[Color] = []
 var index = -1
-var fold = 0.0
-var last_fold = 0.0
+var source = 0
+var weight = 1.0
 var blend = 1.0
 var bands = Vector3.ZERO
 var time = 0.0
@@ -30,15 +30,15 @@ func _init():
 func select(wave,instant=false):
 	var next = ((wave-1)/Config.WAVES)%Config.THEMES.size()
 	if next==index and not instant: return
+	source = next if instant else index
 	index = next
-	last_fold = fold
 	old = palette.duplicate()
 	target.clear()
 	for j in range(1,6): target.append(Color(Config.THEMES[index][j]))
 	if instant:
 		palette = target.duplicate()
-		fold = index
 	blend = 1.0 if instant else 0.0
+	weight = blend
 
 func reset(wave,score):
 	select(wave,true)
@@ -58,9 +58,14 @@ func tick(dt,g):
 	select(g.wave)
 	if blend<1:
 		blend = minf(1,blend+dt/Config.TRANSITION)
-		var k = smoothstep(0,1,blend)
-		for i in palette.size(): palette[i]=old[i].lerp(target[i],k)
-		fold = lerpf(last_fold,index,k)
+		weight = smoothstep(0,1,blend)
+		for i in palette.size():
+			var c=old[i].lerp(target[i],weight)
+			if source==2 and index==3:
+				var gray=c.get_luminance()
+				c=c.lerp(Color(gray,gray,gray),sin(PI*weight))
+			palette[i]=c
+		if blend==1: source=index
 	var music = g.feedback.music
 	var level = Vector3.ZERO
 	if music.playing and g.feedback.enabled[0]:
@@ -102,61 +107,14 @@ func contact(p,normal,velocity,center,kind,broken,vertices=null):
 	while events.size()>=limit:
 		if not broken and kind!=-2: return
 		events.pop_front()
-	events.append({"p":p,"axis":normal,"center":center,"kind":kind,"broken":broken,"vertices":vertices,"age":0.0,"strength":strength,"serial":chain})
+	events.append({"p":p,"material":source if weight<0.5 else index,"axis":normal,"center":center,"kind":kind,"broken":broken,"vertices":vertices,"age":0.0,"strength":strength,"serial":chain})
 
-# 重复使用绘制缓冲，避免每个砖块每帧创建一套顶点数组。
-var outer = PackedVector2Array()
-var inner = PackedVector2Array()
-var colors = PackedColorArray()
-var facets = PackedColorArray()
+func ink_color():
+	return numbers.TEMPERATURE[source].lerp(numbers.TEMPERATURE[index],weight)
 
 func mineral(g,p,b):
-	var phase = time*0.61+p.x*0.009+p.y*0.005
-	var light = 0.5+0.5*sin(phase)
-	var flash = b.flash*4.6
-	var wear = 1.0-float(b.hp)/maxi(b.hp,b.get("initial_hp",b.hp))
-	# 黑曜石的暗面更深，极光陶瓷的漫反射更柔和。
-	var glass = maxf(0,1-absf(fold-2.0))
-	var ceramic = maxf(0,1-absf(fold-3.0))
-	var near = 0.0
-	if not quiet and g.balls.size()<=8 and quality>0:
-		for ball in g.balls:
-			near = maxf(near,1.0-ball.p.distance_squared_to(p)/9500.0)
-	var c = palette[3].lerp(palette[2],0.14*light+0.10*energy)
-	var rim = c.lerp(Color.WHITE,0.16+flash+near*0.18)
-	var face = palette[0].lerp(c,0.26+0.13*light+flash*0.46+near*0.085-0.09*glass+0.04*ceramic)
-	var shade = palette[0].lerp(c,0.13)
-	var sides = b.vertices.size()
-	if sides==0:
-		g.draw_circle(p,b.radius,face,true,-1,true)
-		g.draw_arc(p,b.radius,0,TAU,48,c,1.0,true)
-		g.draw_arc(p,b.radius-2.2,3.47,5.7,20,rim,1.3,true)
-		g.draw_arc(p,b.radius-3,0.15,2.82,24,shade,3,true)
-	else:
-		outer.resize(sides)
-		inner.resize(sides)
-		colors.resize(sides)
-		facets.resize(sides)
-		for i in sides:
-			var v = b.vertices[i]
-			outer[i]=p+v
-			inner[i]=p+v*0.88
-			var k = clampf(0.5-(v.y+v.x*0.42)/58,0,1)
-			colors[i]=shade.lerp(rim,k)
-			facets[i]=shade.lerp(face,0.26+k*0.74)
-		g.draw_polygon(outer,colors)
-		g.draw_polygon(inner,facets)
-		outer.append(outer[0])
-		g.draw_polyline(outer,Color(c,0.87),1.1,true)
-	# 裂纹沿边缘向内部延展，限制在数字留白区之外。
-	if wear>0.05:
-		var start = b.vertices[0] if sides else Vector2(-20,-17)
-		var edge = p+start*0.94
-		var mid = p+start*(0.92-wear*0.33)+start.orthogonal()*0.09
-		var end = p+start*(0.89-wear*0.47)
-		g.draw_line(edge,mid,Color(rim,0.8),1.1,true)
-		g.draw_line(mid,end,Color(rim,0.64),1.0,true)
-	numbers.draw(g,p,b,numbers.TEMPERATURE[index])
+	g.cuts.add(g,p,b)
+	numbers.draw(g,p,b,ink_color())
 
 # 用历史样点间的四边形保留折点。只扰动外缘和逸散微尘，不平滑穿墙。
 var strip = PackedVector2Array([Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO])
@@ -214,7 +172,12 @@ func render(g,offset):
 			g.draw_circle(p,3.5*flash,Color(Color.WHITE,flash))
 		if quiet: continue
 		var axis = fx.axis
-		if t<0.15:
+		var material = fx.material
+		if material==1 and t<0.14:
+			var glint=1-t/0.14
+			for spoke in [Vector2(15,-3),Vector2(4,20)]:
+				g.draw_line(p-spoke*glint,p+spoke*glint,Color(ink,glint),1.0,true)
+		if t<0.15 and material!=4:
 			for i in (4 if fx.broken else 2):
 				var dir = axis.rotated((i-1.5)*0.59+0.28)
 				var spot = p+dir*strength*(1-exp(-t*11))*(14+7*i)
@@ -239,27 +202,38 @@ func render(g,offset):
 		var u = (t-0.06)/(Config.DUST-0.06)
 		var drift = 1-exp(-u*5)
 		var pieces = 3 if events.size()>6 else Config.SHARDS[quality]
+		if material==4: pieces=mini(4,pieces)
 		for i in pieces:
 			var spin = i*2.39996+fx.serial*0.84
 			var ray = axis.rotated(spin)
 			var shift = (ray*(26+9*(i%4))+axis*strength*23)*drift
 			shift += Vector2(sin(time*3+spin)*18,32*u-20)*u
+			if material==1: shift.y-=32*u*u
+			if material==2: shift+=axis*drift*16+Vector2.DOWN*66*u*u
+			if material==4: shift*=0.74
 			var pos = center+shift
 			var k = maxf(0,1-u*2.65)
 			var size = (3.6+i%4)*k
-			if k>0.1:
+			if material==2:
+				ink=Color("ffab4c").lerp(Color("7b251b"),smoothstep(0,.55,u))
+				if i%2==0 and k>0:
+					g.draw_line(pos,pos+(ray+axis)*k*10,Color(ink,k),1.15,true)
+			if k>0.1 and material!=4:
 				var a = ray.rotated(u*8)*size
 				var b = a.orthogonal()*0.53
 				strip[0]=pos+a
 				strip[1]=pos+b
 				strip[2]=pos-a*0.8
 				strip[3]=pos-b*0.44
-				inks[0]=Color(Color.WHITE,k)
+				inks[0]=Color(Color("842f20") if material==2 else Color.WHITE,k)
 				inks[1]=Color(ink,k)
 				inks[2]=Color(palette[3],k*0.36)
 				inks[3]=inks[1]
+				if material==2:
+					inks[1]=Color("38191a",k)
+					inks[2]=Color("571b19",k)
 				g.draw_primitive(strip,inks,uv)
-			g.draw_circle(pos,1.23-u*0.65,Color(ink,0.74*(1-u)))
+			g.draw_circle(pos,(0.94 if material==4 else 1.23)-u*0.65,Color(ink,0.74*(1-u)))
 
 func paddle(g,width):
 	var k = 0.0 if quiet else maxf(0,1-pad_time/0.31)

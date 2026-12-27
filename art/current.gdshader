@@ -7,7 +7,12 @@ uniform vec3 audio;
 uniform float charge;
 uniform float bloom;
 uniform float sweep;
-uniform float chapter;
+uniform int source;
+uniform int index;
+uniform float weight;
+float share(int id){
+	return (source==id ? 1.0-weight : 0.0)+(index==id ? weight : 0.0);
+}
 uniform vec4 water : source_color;
 uniform vec4 foam : source_color;
 uniform vec2 impact;
@@ -34,13 +39,14 @@ void vertex(){
 	float veil = sin(w+twist)*spread + 0.23*cos(2.0*w-a+t*0.37);
 	float y = 0.345 + bend + 0.112*veil + 0.015*sin(a*3.0+w+t);
 	// 连续切换褶皱、烟流、极光幕和静水的空间形状。
-	float aurora=max(0.0,1.0-abs(chapter-3.0));
-	float ember=max(0.0,1.0-abs(chapter-2.0));
-	float calm=max(0.0,chapter-3.0);
-	y += (chapter*0.009)*sin(w*2.0+t+a*0.6);
+	float aurora=share(3);
+	float ember=share(2);
+	float calm=share(4);
+	float ripple=.009*sin(w*2.0+t+a*0.6);
+	y = mix(y,0.35+0.04*sin(a+w+t*0.3)+0.03*cos(a*0.5-t),calm*0.83);
+	y += ripple*(share(1)+2.0*ember+3.0*aurora+0.68*calm);
 	y += aurora*(0.087*sin(w*2.0+t)+0.025*cos(a*3.0+w));
 	y -= ember*0.053*sin(a*2.0+w+t*0.8);
-	y = mix(y,0.35+0.04*sin(a+w+t*0.3)+0.03*cos(a*0.5-t),calm*0.83);
 	float exposure = 0.68;
 	float size = 1.0;
 	float jitter = thread ? 0.0 : seed.w-0.5;
