@@ -28,6 +28,7 @@ func _initialize():
 	# 等场景进入树并创建真实声音节点，再检查声部与菜单。
 	await process_frame
 	check_audio()
+	check_loss(g)
 	check_volley(g)
 	check_generation(g)
 	check_traps(g)
@@ -193,8 +194,13 @@ func check_generation(g):
 func check_audio():
 	var sound = preload("res://audio/feedback.gd").new()
 	assert(sound.enabled == [true,true])
-	assert(sound.MUSIC.loop and sound.MUSIC.get_length() > 20)
-	assert(sound.LAUNCH.get_length() > 0 and sound.WOOD.get_length() > 0 and sound.SHATTER.get_length() > 0)
+	var bed=sound.track("bed")
+	assert(bed.loop and absf(bed.get_length()-96.)<.01)
+	for bank in sound.BANKS:
+		var lead=sound.track(bank)
+		assert(lead.loop and absf(lead.get_length()-96.)<.01)
+		for key in sound.ACTIONS:
+			assert(load("res://audio/tide/%s/%s.wav"%[bank,key]).get_length()>0)
 	var first = {"hp":20}
 	var other = {"hp":3}
 	for i in 12:
@@ -585,4 +591,35 @@ func check_damage_and_density(g):
 	assert(art.wall_marks.is_empty())
 	art.quality=old_quality
 	g.render_fx=DisplayServer.get_name()!="headless"
+	g.reset()
+
+func check_loss(g):
+	for k in 5:
+		g.reset()
+		g.blocks.clear()
+		g.wave=10*(k+1)
+		g.art.reset(g.wave,0)
+		for x in [4,2]: g.add_block(Vector2i(x,-1),8,g.PLAIN)
+		g.advance()
+		assert(g.state==g.LOST and g.loss_x==176 and g.feedback.site==[k,k,1.])
+		g._process(.12)
+		g.advance()
+		assert(g.loss_time==.12 and g.wave==10*(k+1)+1)
+		g.press(Vector2(240,505))
+		assert(g.state==g.AIM and g.loss_time>=.7)
+	g.blocks.clear()
+	g.add_block(Vector2i(1,-1),1,g.POWER)
+	g.advance()
+	assert(g.state==g.AIM)
+	g.reset()
+	g.blocks.clear()
+	g.level[g.FREEZE]=1
+	g.add_block(Vector2i(1,-1),10,g.PLAIN)
+	g.advance()
+	assert(g.state==g.AIM)
+	g.art.source=4
+	g.art.index=0
+	g.art.weight=.38
+	g.advance()
+	assert(g.feedback.site==[4,0,.38])
 	g.reset()

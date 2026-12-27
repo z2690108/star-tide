@@ -126,6 +126,7 @@ func clear_shake():
 func _notification(what):
 	if what in [NOTIFICATION_APPLICATION_FOCUS_IN,NOTIFICATION_APPLICATION_RESUMED]:
 		view_active = true
+		if feedback: feedback.realign=true
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED]:
 		view_active = false
 		touch_id = -1
@@ -262,7 +263,12 @@ func finish_round():
 	state = AIM
 	if OS.has_feature("web"): save_round()
 
+var loss_time = 1.
+var loss_x = 240.
+
 func reset():
+	loss_time=1.
+	if feedback: feedback.restart()
 	strike_angles.clear()
 	art.reset(1,0)
 	clear_shake()
@@ -408,6 +414,7 @@ func press_menu(p):
 func press(p):
 	if feedback: feedback.unlock()
 	if menu != Menu.CLOSED:
+		if feedback: feedback.ui()
 		press_menu(p)
 		queue_redraw()
 	elif p.y < 64:
@@ -415,11 +422,13 @@ func press(p):
 			clear_shake()
 			stop_aim()
 			menu = Menu.PAUSE
+			if feedback: feedback.ui()
 			queue_redraw()
 	elif state == LOST:
 		if Rect2(103,board_h/2+60,274,66).has_point(p): reset()
 	elif state == FLIGHT:
 		fast = not fast
+		if feedback: feedback.ui(true)
 	elif state == AIM and LIMIT < p.y and p.y < board_h-36 and 0 <= p.x and p.x <= 480:
 		if absf(p.x-ORIGIN.x) > AIM_WIDTH*(0.5-AIM_RANGE):
 			edge_hint = 1.4
@@ -485,6 +494,7 @@ func collect(cell):
 	var b = blocks[cell]
 	blocks.erase(cell)
 	if render_fx and b.kind in DURATION: art.contact(center(cell),Vector2.UP,Vector2.UP*520,center(cell),b.kind,true)
+	if feedback: feedback.pickup("ball" if b.kind==EXTRA else ("temporary" if b.kind in DURATION else "permanent"),center(cell).x)
 	toast = b.kind
 	toast_time = 0.85
 	earned[b.kind] = earned.get(b.kind,0)+DURATION.get(b.kind,1)
@@ -526,6 +536,7 @@ func hit(cell,damage,direct=true,ball: Ball=null,point=Vector2.INF,outgoing=Vect
 	if b.kind == PLAIN: return
 	# 先移除再传播，避免连锁回击源头。每个机关使用自己的出生血量。
 	if feedback:
+		if direct: feedback.chain(center(cell).x)
 		if blasts.size() >= 10: blasts.pop_front()
 		blasts.append([cell,b.kind,0.0])
 	for other in blocks.keys():
@@ -661,7 +672,7 @@ func move_ball(ball: Ball,dt: float,preview=false) -> bool:
 	# One return per ball. A child inherits the parent's spent return.
 	if not ball.used and active(PAD) and absf(p.x-240)<=22.4*level[PAD] and v.y>0 and p.y+radius>=board_h-57:
 		ball.used = true
-		if not preview and feedback: feedback.wall(p.x)
+		if not preview and feedback: feedback.pad(p.x)
 		p.y = board_h-57-radius
 		v.y = -clampf(absf(v.y)*0.78,410,835)
 		if not preview and render_fx:
@@ -717,6 +728,7 @@ func record_best():
 		save.save("user://record.cfg")
 
 func advance():
+	if state==LOST: return
 	strike_angles.clear()
 	for brick_data in blocks.values(): brick_data.flash=0.0
 	guide_dirty = true
@@ -731,14 +743,23 @@ func advance():
 		if center(cell).y-64-31 <= LIMIT and blocks[cell].kind in DURATION: continue
 		shifted[cell+Vector2i.UP] = blocks[cell]
 	blocks = shifted
+	# 同行从左到右选择主落点。判定仍取原来的包围半径，音色取换章前的画面。
+	var first = Vector2.INF
 	for cell in blocks:
-		if center(cell).y-31 <= LIMIT:
-			state = LOST
-			clear_shake()
-			if OS.has_feature("web") and FileAccess.file_exists(ROUND_FILE):
-				DirAccess.remove_absolute(ROUND_FILE)
-			record_best()
-			return
+		var p = center(cell)
+		if p.y-31 <= LIMIT and (p.y<first.y or (p.y==first.y and p.x<first.x)):
+			first=p
+	if first!=Vector2.INF:
+		state = LOST
+		loss_x=first.x
+		loss_time=0.
+		clear_shake()
+		art.events.clear()
+		if feedback: feedback.lost(art,loss_x)
+		if OS.has_feature("web") and FileAccess.file_exists(ROUND_FILE):
+			DirAccess.remove_absolute(ROUND_FILE)
+		record_best()
+		return
 	# 冻结仅推进回合计数，不能跳过奖励或提前提高难度。
 	rows_spawned += 1
 	spawn_row(rows_spawned)
@@ -1077,19 +1098,49 @@ func pause_panel(mid):
 	action_button(menu_button(2),"重新开始")
 	if DEV_MENU: action_button(menu_button(3),"开发者")
 	action_button(menu_button(4),"画面设置")
-	label("v1.8.1-rc2",240,mid+299,13,PALE)
+	label("v1.9.0",240,mid+299,13,PALE)
+
+# 失守时物理已停。这里不驱动回合时钟，也没有重开后仍能执行的回调。
+func _process(dt):
+	if state!=LOST or loss_time>=.70: return
+	loss_time=minf(.70,loss_time+dt)
+	if render_fx and not art.quiet:
+		art.energy*=exp(-dt*7.)
+		art.bands*=exp(-dt*8.)
+		art.time+=dt*(1.-loss_time/.70)
+		backdrop.sync(art,board_h,false)
+	queue_redraw()
+
+func loss_panel(mid):
+	var t=loss_time
+	var tint=art.palette[2]
+	var fade=smoothstep(.33,.56,t)
+	if t<.36:
+		var reach=90.*smoothstep(.09,.35,t) if not art.quiet else 0.
+		for side in [-1,1]:
+			var x=loss_x+side*reach
+			draw_line(Vector2(clampf(x,16,464),LIMIT),Vector2(clampf(x+side*19,16,464),LIMIT),Color(tint,1.-smoothstep(.09,.36,t)),2.4,true)
+	if not art.quiet and t>.23 and t<.7:
+		var u=smoothstep(.23,.70,t)
+		for i in 9:
+			var p=Vector2(loss_x+(i-4)*(4.+u*9.),LIMIT+(9.+i%3*5.)*u)
+			if p.x>16 and p.x<464: draw_circle(p,1.35,Color(tint,.82*sin(u*PI)),true,-1,true)
+	draw_rect(Rect2(0,0,480,board_h),Color(art.palette[0],.82*fade))
+	draw_rect(Rect2(34,mid-195,412,390),Color(art.palette[0],fade))
+	label("防线失守",240,mid-115,32,Color(RED,fade))
+	var readout=smoothstep(.42,.61,t)
+	label("%d"%score,240,mid-40,50,Color(art.ink_color(),readout))
+	label("回合 %d   ·   最高分 %d"%[wave,best],240,mid+10,19,Color(PALE,readout))
+	var button=smoothstep(.53,.7,t)
+	draw_rect(Rect2(103,mid+60,274,66),Color(tint,button))
+	label("再来一局",240,mid+102,22,Color(INK,button))
 
 func overlay():
 	var mid = board_h/2
-	draw_rect(Rect2(0,0,480,board_h),Color(art.palette[0],0.82))
 	if menu == Menu.CLOSED:
-		draw_rect(Rect2(34,mid-195,412,390),art.palette[0])
-		label("防线失守",240,mid-115,32,RED)
-		label("%d"%score,240,mid-40,50)
-		label("回合 %d   ·   最高分 %d"%[wave,best],240,mid+10,19,PALE)
-		draw_rect(Rect2(103,mid+60,274,66),art.palette[2])
-		label("再来一局",240,mid+102,22,INK)
+		loss_panel(mid)
 		return
+	draw_rect(Rect2(0,0,480,board_h),Color(art.palette[0],0.82))
 	if menu == Menu.VISUAL:
 		panel()
 		label("画面设置",240,mid-150,26)

@@ -1,6 +1,5 @@
 extends RefCounted
 const Config = preload("res://art/direction.gd")
-const Audio = preload("res://art/envelope.gd")
 var numbers = preload("res://art/numerals.gd").new()
 var quality = 1
 var quiet = false
@@ -72,12 +71,7 @@ func tick(dt,g):
 				c=c.lerp(Color(gray,gray,gray),sin(PI*weight))
 			palette[i]=c
 		if blend==1: source=index
-	var music = g.feedback.music
-	var level = Vector3.ZERO
-	if music.playing and g.feedback.enabled[0]:
-		var pos = int(music.get_playback_position()*Audio.RATE)%Audio.DATA.size()
-		var value = Audio.DATA[pos]
-		level = Vector3(value>>16,(value>>8)&255,value&255)/255.0
+	var level = g.feedback.bands() if g.feedback else Vector3.ZERO
 	bands = bands.lerp(level*(0.2 if quiet else 1.0),1-exp(-dt*6))
 	hold = maxf(0,hold-dt)
 	if hold==0: chain=0
