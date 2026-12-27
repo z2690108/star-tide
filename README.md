@@ -59,7 +59,7 @@ godot --headless --export-release Web web/index.html
 python3 serve.py
 ```
 
-打开 http://localhost:3000/ 。样稿的 Orbit.otf 为思源黑体常规子集 TideHan-Regular，数字用 Space Grotesk 600。许可证见 fonts/Han-OFL.txt 和 fonts/SpaceGrotesk-OFL.txt。FONT-LICENSE.txt 保留旧版 Noto 授权。新增文字需更新字体子集。
+打开 http://localhost:3000/ 。Orbit.otf 为思源黑体常规子集 TideHan-Regular，数字用 Space Grotesk 600。许可证见 fonts/Han-OFL.txt 和 fonts/SpaceGrotesk-OFL.txt。FONT-LICENSE.txt 保留旧版 Noto 授权。新增文字需更新字体子集。
 
 ## 项目交接与开发记录
 
@@ -73,4 +73,6 @@ python3 serve.py
 
 ## 潮汐主题与画面设置
 
-v1.8.0 的无限模式每十回合换一组视觉主题。深海、星尘、余烬、极光、空境依次循环，不重置球场。连击数字替换右上主题名片刻，不增加分数倍率。暂停 → 画面设置可选低、中、高精度，默认中档。「减少动态效果」减缓背景、关掉碎片与震动，关闭后恢复原先的震动偏好。静音仍保留碰撞反馈。见 [渲染与验证](ART.md)。
+v1.8.1-rc1 沿用 C 稿的数字和材质。强化道具的外缘会缓慢明暗变化，实线需要击破，虚线为临时道具。减少动态效果时光晕和虚线环静止。
+
+无限模式每十回合换一组视觉主题。深海、星尘、余烬、极光、空境依次循环，不重置球场。连击数字替换右上主题名片刻，不增加分数倍率。暂停 → 画面设置可选低、中、高精度，默认中档。「减少动态效果」减缓背景、关掉碎片与震动，关闭后恢复原先的震动偏好。静音仍保留碰撞反馈。见 [渲染与验证](ART.md)。

@@ -788,16 +788,15 @@ func brick(p,b):
 	if b.kind == PLAIN:
 		art.mineral(self,p,b)
 	else:
-		draw_circle(p,26,art.palette[0])
+		cuts.add(self,p,b)
 
 		if b.kind in DURATION:
 			for i in 8:
-				var start = art.time*1.3+i*PI/4
-				draw_arc(p,25,start,start+0.52,10,c,2.6,true)
+				var start = (0.0 if art.quiet else art.time*0.72)+i*PI/4
+				draw_arc(p,25,start,start+0.52,10,Color(c,0.92),2.15,true)
 			icon(b.kind,p,12)
 		else:
-			draw_circle(p,26,Color(c,0.096))
-			draw_arc(p,26,0,TAU,48,c,1.55,true)
+			draw_arc(p,26,0,TAU,64,Color(c,0.84),1.35,true)
 			for i in 4:
 				var v=Vector2.RIGHT.rotated(PI*0.25+i*PI*0.5)
 				draw_line(p+v*19.7,p+v*23.5,Color(c,0.86),1.4,true)
@@ -969,7 +968,7 @@ func pause_panel(mid):
 	action_button(menu_button(2),"重新开始")
 	if DEV_MENU: action_button(menu_button(3),"开发者")
 	action_button(menu_button(4),"画面设置")
-	label("v1.8.0",240,mid+299,13,PALE)
+	label("v1.8.1-rc1",240,mid+299,13,PALE)
 
 func overlay():
 	var mid = board_h/2

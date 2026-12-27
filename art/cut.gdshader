@@ -5,6 +5,10 @@ uniform int target;
 uniform float crossfade;
 uniform float phase;
 uniform float detail;
+uniform vec4 foam : source_color;
+uniform vec4 prize : source_color;
+uniform bool still;
+varying float breath;
 varying vec2 local;
 varying vec4 data;
 varying vec2 normal0;
@@ -13,7 +17,10 @@ varying vec3 surface;
 varying vec2 spot;
 
 void vertex(){
+	// 只扩大道具的着色区域，实体半径不变。呼吸强度按实例在顶点阶段计算。
+	if(COLOR.b>.1) VERTEX*=1.25;
 	local=VERTEX;
+	breath=still ? .38 : .5+.5*sin(phase*(3.0+.68*COLOR.r)+TAU*COLOR.r);
 	data=INSTANCE_CUSTOM;
 	float angle=data.y;
 	float step_angle=TAU/max(3.0,data.x);
@@ -71,8 +78,25 @@ vec3 stone(int id,vec2 p,float d,vec2 normal,float light,float spark,float near_
 		polish=mix(vec3(.206,.204,.197),vec3(.81,.718,.553),spec*.93);
 		bevel*=.52+.48*(1.0-smoothstep(.55,1.4,d));
 	}else{
-		front=mix(vec3(.03,.11,.14),vec3(.12,.36,.38),face);
-		polish=mix(vec3(.11,.23,.26),vec3(.57,.87,.85),spec);
+		if(id==0){
+			// 水面下的两个折射层横向错动，焦散收束在玻璃边缘。
+			float wave=p.y+.16*sin(3.7*p.x+v+phase*.62)+.06*sin(7.*p.x-phase);
+			float ray=1.-smoothstep(.01,.14,abs(wave+.5));
+			float pool=1.-smoothstep(.04,.42,abs(wave-.62));
+			front=mix(vec3(.025,.078,.15),vec3(.064,.247,.325),face);
+			front+=vec3(.04,.34,.34)*center*(.26*pool+.48*ray*detail+.16*(1.-depth));
+			front+=vec3(.32,.8,.83)*recv;
+			polish=mix(vec3(.067,.2,.26),vec3(.38,.88,.89),spec);
+		}else{
+			// 缎面干涉带纵向偏折，接触处的位移随受击时间衰减。
+			float curtain=p.x+.13*p.y+.26*sin(phase*.49+v)+.25*recv;
+			float silk=1.-smoothstep(.01,.57,abs(curtain+.53));
+			float iris=1.-smoothstep(.0,.39,abs(curtain-.63));
+			front=mix(vec3(.034,.108,.101),vec3(.095,.285,.226),face);
+			front+=center*(vec3(.105,.17,.146)*silk+vec3(.055,.075,.116)*iris*detail);
+			front+=vec3(.33,.72,.55)*recv;
+			polish=mix(vec3(.104,.253,.21),vec3(.58,.85,.754),.8*light+.2*spark);
+		}
 	}
 	if(data.x<.5){
 		bevel*=1.0-smoothstep(.05,2.2,d);
@@ -86,7 +110,8 @@ vec3 stone(int id,vec2 p,float d,vec2 normal,float light,float spark,float near_
 void fragment(){
 	vec2 p=local;
 	float n=data.x;
-	float r=n<1.0 ? 27.0 : 31.0;
+	bool item=surface.b>.1;
+	float r=item ? 26.0 : (n<1.0 ? 27.0 : 31.0);
 	float d=r-length(p);
 	vec2 normal=p/max(length(p),0.0001);
 	if(n>0.5){
@@ -103,7 +128,7 @@ void fragment(){
 	}
 	float aa=max(.14,fwidth(d)*.6);
 	float mask=smoothstep(-aa,aa,d);
-	if(mask<=0.0)discard;
+	if(mask<=0.0 && (!item || d< -13.0))discard;
 	vec2 pos=p/r;
 	float center=smoothstep(.33,.73,length(pos));
 	vec2 lamp=vec2(-.516,-.857);
@@ -125,5 +150,24 @@ void fragment(){
 		}
 	}
 	rgb+=surface.g*center*.055;
+	if(item){
+		bool dashed=surface.b<.5;
+		vec3 tint=surface.b>(dashed ? .3 : .7) ? prize.rgb : foam.rgb;
+		// 能量从同质切面逸出。亮度与扩散距离同时变化，图标和耐久保持稳定。
+		float quietness=mix(source==4 ? .70 : 1.,target==4 ? .70 : 1.,crossfade);
+		float intensity=(.21+.29*breath+.18*data.w)*quietness;
+		// 与八段虚线同相，外光在缺口处收窄，避免远看变成实线。
+		if(dashed && d<9.){
+			float start=still ? 0. : phase*.72;
+			float arc=mod(atan(p.y,p.x)-start,PI*.25);
+			float gap=smoothstep(.13,.38,abs(arc-.26));
+			intensity*=1.-gap*(.90-.69*smoothstep(0.,5.,-d));
+		}
+		float outside=max(0.,-d);
+		float aura=intensity*exp(-outside/(2.6+2.2*breath))*(1.-smoothstep(8.,13.,outside));
+		vec3 inside=rgb*.86+tint*intensity*.44*exp(-max(0.,d)*.28);
+		rgb=mix(tint,inside,mask);
+		mask=mix(aura,1.,mask);
+	}
 	COLOR=vec4(rgb,mask);
 }

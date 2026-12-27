@@ -24,6 +24,9 @@ func begin(fx):
 	brush.set_shader_parameter("target",fx.index)
 	brush.set_shader_parameter("crossfade",fx.weight)
 	brush.set_shader_parameter("phase",fx.time)
+	brush.set_shader_parameter("foam",fx.palette[2])
+	brush.set_shader_parameter("prize",fx.palette[4])
+	brush.set_shader_parameter("still",fx.quiet)
 	brush.set_shader_parameter("detail",fx.quality*0.5)
 
 func add(g,p,b):
@@ -39,9 +42,16 @@ func add(g,p,b):
 		for e in g.art.events:
 			if e.center.distance_squared_to(p)<40:
 				hit_angle=e.axis.angle() if e.p==e.center else (e.p-e.center).angle()
+	# 蓝通道区分普通、临时和常驻道具。相位来自固定格位，避开震动与上升偏移。
+	var category=0.0
+	var variation=inverse_lerp(g.AMBER.g,g.LEMON.g,b.color.g)
+	if b.kind!=g.PLAIN:
+		category=0.2 if b.kind in g.DURATION else 0.6
+		if g.item_color(b.kind)==g.art.palette[4]: category+=0.2
+		variation=fposmod(b.kind*0.382+roundf(p.x/64.0)*0.237,1.0)
 	multimesh.set_instance_transform_2d(used,Transform2D(0.0,p))
 	multimesh.set_instance_custom_data(used,Color(n,angle,wear,b.flash/0.13))
-	multimesh.set_instance_color(used,Color(inverse_lerp(g.AMBER.g,g.LEMON.g,b.color.g),close,0,fposmod(hit_angle/TAU,1.0)))
+	multimesh.set_instance_color(used,Color(variation,close,category,fposmod(hit_angle/TAU,1.0)))
 	used+=1
 
 func finish():

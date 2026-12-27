@@ -173,6 +173,8 @@ func render(g,offset):
 		if quiet: continue
 		var axis = fx.axis
 		var material = fx.material
+		if material==0 and t<0.27 and fx.kind>=0:
+			g.draw_arc(p,5+29*(1-exp(-t*8)),0,TAU,32,Color(ink,.42*(1-t/.27)),1,true)
 		if material==1 and t<0.14:
 			var glint=1-t/0.14
 			for spoke in [Vector2(15,-3),Vector2(4,20)]:
@@ -208,6 +210,10 @@ func render(g,offset):
 			var ray = axis.rotated(spin)
 			var shift = (ray*(26+9*(i%4))+axis*strength*23)*drift
 			shift += Vector2(sin(time*3+spin)*18,32*u-20)*u
+			if material==0: shift.y-=38*u*u
+			if material==3:
+				shift.x+=10*sin(spin+3*u)*u
+				shift.y-=40*u
 			if material==1: shift.y-=32*u*u
 			if material==2: shift+=axis*drift*16+Vector2.DOWN*66*u*u
 			if material==4: shift*=0.74
@@ -218,7 +224,9 @@ func render(g,offset):
 				ink=Color("ffab4c").lerp(Color("7b251b"),smoothstep(0,.55,u))
 				if i%2==0 and k>0:
 					g.draw_line(pos,pos+(ray+axis)*k*10,Color(ink,k),1.15,true)
-			if k>0.1 and material!=4:
+			if material==3:
+				g.draw_line(pos,pos+Vector2(2*sin(spin+u),12+i%4)*(1-u),Color(ink,.68*(1-u)),1.1,true)
+			if k>0.1 and material!=4 and material!=3:
 				var a = ray.rotated(u*8)*size
 				var b = a.orthogonal()*0.53
 				strip[0]=pos+a
@@ -229,6 +237,10 @@ func render(g,offset):
 				inks[1]=Color(ink,k)
 				inks[2]=Color(palette[3],k*0.36)
 				inks[3]=inks[1]
+				if material==0:
+					inks[1]=Color(ink,.36*k)
+					inks[2]=Color(ink,.06*k)
+					inks[3]=Color(ink,.52*k)
 				if material==2:
 					inks[1]=Color("38191a",k)
 					inks[2]=Color("571b19",k)
