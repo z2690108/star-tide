@@ -1,6 +1,10 @@
-# 星潮开发交接 · v1.8.1-rc1
+# 星潮开发交接 · v1.8.1-rc2
 
-## ST-014 第二轮 · C 方向已选，调光版待验收
+## ST-014 · rc2 已发布，等待移动端验收
+
+[验收图集与正常、三倍速录像](https://github.com/z2690108/star-tide/blob/st-014-review/RC2/README.md)。本次按顺序应用两份补丁并补齐高频命中、分裂平滑、球芯缓存与满载排版。详见 ART.md。隔离 smoke、stress、8 项统计测试及分支 CI 通过。公开试玩 PCK 与暂停页版本已核对。接下来检查 iPhone 实际安全区、密集弹射下数字和底栏可读性、帧耗时。不要把云端软件渲染等同于手机结果。
+
+## ST-014 第二轮 · rc1 历史
 
 原版 A 为 v1.8.0，B 字体稿 `bc03e76`，C 三章样稿 `1925195`。本轮保留 C，按反馈将强化道具改为章节实体材质与外缘呼吸光，补齐深海和极光。[五章验收图集](https://github.com/z2690108/star-tide/blob/st-014-review/RC1/README.md) 保存在 st-014-review，不合入 main。游戏逻辑、操作、曲目和数值未改。下一步由玩家检查光晕强弱、密集道具区分和手机端小字号，实体 iPhone 帧率未验证。
 
@@ -12,12 +16,15 @@ ST-006 已验收。ST-003 经 st-003-ci 分支开发，核心提交 `a7bd08c` �
 
 | 核对项 | 本次交接基线 |
 |---|---|
-| 公开测试版 | [v1.8.1-rc1](https://github.com/z2690108/star-tide/tree/v1.8.1-rc1) 源码 `9d9f17c`，暂停页显示完整版本 |
+| 公开测试版 | [v1.8.1-rc2](https://github.com/z2690108/star-tide/tree/v1.8.1-rc2) 源码 `b1abdc0` |
+| 网页构建 | [web-v1.8.1-rc2](https://github.com/z2690108/star-tide/tree/web-v1.8.1-rc2) 对应 gh-pages `8021b95` |
+| v1.8.1-rc2 发布包 index.pck SHA-256 | `ff03b7f4583bc831bd0aed061dab24a2d5014156e0935f6c1c193355a438d5ae` |
+| 上版 | [v1.8.1-rc1](https://github.com/z2690108/star-tide/tree/v1.8.1-rc1) 源码 `9d9f17c`，暂停页显示完整版本 |
 | 网页构建 | [web-v1.8.1-rc1](https://github.com/z2690108/star-tide/tree/web-v1.8.1-rc1) 对应 gh-pages `cd725f7` |
 | v1.8.1-rc1 发布包 index.pck SHA-256 | `f896161bb0eb620bd750c9057f1661c4ca32feb45faaa95201aad73e61251a5a` |
 | 原版基线 | 源码 v1.8.0 `f0d6d7d`，网页 web-v1.8.0 `79d8fd5`，PCK `966e2ffe0a04c033e089aa5bb00c07b89413a9f61771f0a7205bf887ce1bdb1b` |
 | 上一正式版 | v1.2.0。rc1 仅作过临时预览，公开测试从 rc2 开始 |
-| 最近完成 | ST-001、ST-008 已验收。ST-004、ST-009、ST-010 已验收。ST-011、ST-012 已验收。ST-005、ST-013 待验收。ST-014 调光版待验收 |
+| 最近完成 | ST-001、ST-008 已验收。ST-004、ST-009、ST-010 已验收。ST-011、ST-012 已验收。ST-005、ST-013 待验收。ST-014 rc2 待验收 |
 
 ## v1.8.1-rc1 · 上线核验
 
