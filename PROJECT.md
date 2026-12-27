@@ -12,11 +12,16 @@ ST-006 已验收。ST-003 经 st-003-ci 分支开发，核心提交 `a7bd08c` �
 
 | 核对项 | 本次交接基线 |
 |---|---|
-| 公开测试版 | [v1.8.0](https://github.com/z2690108/star-tide/tree/v1.8.0) 源码 `f0d6d7d`，暂停页显示完整版本 |
-| 网页构建 | [web-v1.8.0](https://github.com/z2690108/star-tide/tree/web-v1.8.0) 对应 gh-pages `79d8fd5` |
-| v1.8.0 发布包 index.pck SHA-256 | `966e2ffe0a04c033e089aa5bb00c07b89413a9f61771f0a7205bf887ce1bdb1b` |
+| 公开测试版 | [v1.8.1-rc1](https://github.com/z2690108/star-tide/tree/v1.8.1-rc1) 源码 `9d9f17c`，暂停页显示完整版本 |
+| 网页构建 | [web-v1.8.1-rc1](https://github.com/z2690108/star-tide/tree/web-v1.8.1-rc1) 对应 gh-pages `cd725f7` |
+| v1.8.1-rc1 发布包 index.pck SHA-256 | `f896161bb0eb620bd750c9057f1661c4ca32feb45faaa95201aad73e61251a5a` |
+| 原版基线 | 源码 v1.8.0 `f0d6d7d`，网页 web-v1.8.0 `79d8fd5`，PCK `966e2ffe0a04c033e089aa5bb00c07b89413a9f61771f0a7205bf887ce1bdb1b` |
 | 上一正式版 | v1.2.0。rc1 仅作过临时预览，公开测试从 rc2 开始 |
 | 最近完成 | ST-001、ST-008 已验收。ST-004、ST-009、ST-010 已验收。ST-011、ST-012 已验收。ST-005、ST-013 待验收。ST-014 调光版待验收 |
+
+## v1.8.1-rc1 · 上线核验
+
+已比对线上加载包与本地导出的 SHA-256，并检查暂停页版本。三档精度、长屏、触屏、回合恢复和软件渲染波动见 ART.md。七球场景帧耗时中位数下降，较慢帧耗时上升，仍需在目标手机测量。
 
 ## v1.8.0 · ST-014 首轮交接
 
