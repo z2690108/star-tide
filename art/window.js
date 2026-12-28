@@ -5,6 +5,8 @@ window.StarTideWindow ??= (() => {
   document.body.appendChild(probe);
   let escapeUntil=0;
   return {
+    cssWidth:()=>document.getElementById('canvas').getBoundingClientRect().width,
+    touch:()=>matchMedia('(pointer:coarse)').matches,
     insets(){
       const css=getComputedStyle(probe);
       return [parseFloat(css.paddingLeft)/innerWidth,parseFloat(css.paddingTop)/innerHeight,

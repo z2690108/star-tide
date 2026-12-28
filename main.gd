@@ -60,6 +60,9 @@ var legacy_round = false
 var browser_layout
 var browser_callback
 var mouse_down = false
+var mouse_hint=false
+var compact=false
+var tap_size=64.0
 var radius = 7.0
 var gravity = GRAVITY
 var rebound = BOUNCE
@@ -142,6 +145,11 @@ func fit_board(area:Vector2,safe:Rect2):
 	cancel_pointer()
 	var logical=Vector2(BOARD_WIDTH,board_h)
 	var zoom=minf(safe.size.x/logical.x,safe.size.y/logical.y)
+	# 仅把 CSS 热区换算到本地坐标，不改变场地或输入坐标。
+	var unit=1.0 if DisplayServer.get_name()=="headless" else zoom
+	if browser_layout: unit*=browser_layout.cssWidth()/area.x
+	tap_size=clampf(44.0/maxf(unit,.01),64.,144.)
+	compact=tap_size>72.
 	scale=Vector2.ONE*zoom
 	position=safe.position+(safe.size-logical*zoom)*0.5
 	if backdrop: backdrop.fit(Rect2(-position/zoom,area/zoom))
@@ -242,6 +250,7 @@ func _ready():
 		browser_layout=JavaScriptBridge.get_interface("StarTideWindow")
 		browser_callback=JavaScriptBridge.create_callback(browser_changed)
 		browser_layout.listen(browser_callback)
+		mouse_hint=not browser_layout.touch()
 	layout()
 	get_viewport().size_changed.connect(layout)
 	var save = ConfigFile.new()
@@ -409,6 +418,11 @@ func _input(e):
 		return
 	if not (e is InputEventMouse or e is InputEventScreenTouch or e is InputEventScreenDrag): return
 	# Godot 已把设备像素转换到视口，唯一逆变换是球场节点自身。
+	if e is InputEventScreenTouch or (e is InputEventMouse and touch_id==-1):
+		var next=e is InputEventMouse
+		if mouse_hint!=next:
+			mouse_hint=next
+			queue_redraw()
 	var p=(to_local(e.position)*1000.).round()/1000.
 	var inside=Rect2(0,0,BOARD_WIDTH,board_h).has_point(p)
 	if e is InputEventScreenTouch:
@@ -432,20 +446,39 @@ func _input(e):
 	elif e is InputEventMouseMotion and mouse_down:
 		point_at(p)
 
+func pause_target():
+	return Rect2(480-maxf(82.,tap_size),0,maxf(82.,tap_size),tap_size)
+
+func again_target():
+	return Rect2(103,board_h/2+60,274,maxf(66.,tap_size))
+
 func quality_button(i):
+	if compact: return Rect2(21+147*i,board_h/2-154,144,144)
 	return Rect2(84+106*i,board_h/2-82,100,58)
 
 func menu_button(row):
+	if compact:
+		var mid=board_h/2
+		if menu==Menu.PAUSE:
+			if row==0: return Rect2(24,mid-116,432,144)
+			var col=1 if row in [2,3] else 0
+			return Rect2(24+col*220,mid+(36 if row<3 else 188),212 if row!=4 or DEV_MENU else 432,144)
+		if menu==Menu.DEVELOPER: return Rect2(24,mid-130+row*154,432,144)
+		return Rect2(24,mid+(0 if row==0 else 200),432,144)
 	if row==3 and DEV_MENU: return Rect2(244,board_h/2+212,152,58)
 	if row==4: return Rect2(84,board_h/2+212,152 if DEV_MENU else 312,58)
 	return Rect2(84,board_h/2+2+70*row,312,58)
 
 func confirm_button(restart):
+	if compact: return Rect2(24+220*int(restart),board_h/2+24,212,144)
 	return Rect2(85+160*int(restart),board_h/2+33,150,56)
 
 # 绘制和框外点按共用边界，二级页也直接回到原局。
 func menu_bounds():
 	var mid = board_h/2
+	if compact:
+		if menu==Menu.RESTART: return Rect2(12,mid-194,456,388)
+		return Rect2(12,mid-388,456,776)
 	match menu:
 		Menu.PAUSE: return Rect2(56,mid-248,368,566)
 		Menu.DEVELOPER, Menu.VISUAL: return Rect2(56,mid-200,368,434)
@@ -496,8 +529,8 @@ func press_menu(p):
 					save_view()
 			if menu_button(2).has_point(p): menu = Menu.PAUSE
 		Menu.HELP:
-			if Rect2(38,board_h/2+246,404,70).has_point(p):
-				if absf(p.x-240) > 90: page = 1-page
+			if (Rect2(24,board_h/2+234,432,144) if compact else Rect2(38,board_h/2+246,404,70)).has_point(p):
+				if absf(p.x-240) > (72 if compact else 90): page = 1-page
 				else: menu = Menu.PAUSE
 		Menu.RESTART:
 			if confirm_button(false).has_point(p):
@@ -515,15 +548,15 @@ func press(p):
 		if feedback: feedback.ui()
 		press_menu(p)
 		queue_redraw()
-	elif p.y < 64:
-		if 398 <= p.x and p.x <= 480 and state != LOST:
+	elif p.y < 64 or (pause_target().has_point(p) and (p.y<=LIMIT or p.x>360)):
+		if pause_target().has_point(p) and state != LOST:
 			clear_shake()
 			stop_aim()
 			menu = Menu.PAUSE
 			if feedback: feedback.ui()
 			queue_redraw()
 	elif state == LOST:
-		if Rect2(103,board_h/2+60,274,66).has_point(p): reset()
+		if again_target().has_point(p): reset()
 	elif state == FLIGHT:
 		fast = not fast
 		if feedback: feedback.ui(true)
@@ -1132,7 +1165,7 @@ func arena():
 	if art.chain>=2 and not art.quiet:
 		var combo="击碎 %d"%art.chain
 		draw_string(FONT,Vector2(270,51),combo,HORIZONTAL_ALIGNMENT_RIGHT,128,15,Color(art.palette[4],smoothstep(0,.15,art.hold)))
-	for x in [442,452]: draw_line(Vector2(x,19),Vector2(x,35),art.ink_color(),3.2,true)
+	for x in [442,452]: draw_line(Vector2(x,15 if compact else 19),Vector2(x,40 if compact else 35),art.ink_color(),4.5 if compact else 3.2,true)
 	draw_edges()
 	if active(PAD):
 		var w = 44.8*level[PAD]
@@ -1201,16 +1234,18 @@ const INFO = {
 }
 
 func sound_button(i):
+	if compact: return Rect2(24+144*i,board_h/2-268,144,144)
 	return Rect2(81+100*i,board_h/2-81,99,60)
 
 func shake_button():
+	if compact: return sound_button(2)
 	return Rect2(281,board_h/2-81,118,60)
 
 func sound_controls():
 	var toggle = shake_button()
 	var ink = art.palette[2] if shake_enabled and not art.quiet else PALE
 	var pos = toggle.get_center()
-	label("画面震动",pos.x-10,pos.y+6,17,ink)
+	label("震动" if compact else "画面震动",pos.x-10,pos.y+8 if compact else pos.y+6,26 if compact else 17,ink)
 	var enabled = shake_enabled and not art.quiet
 	draw_circle(pos+Vector2(38,0),5,ink,enabled,-1 if enabled else 1.6,true)
 	for i in 2:
@@ -1218,8 +1253,8 @@ func sound_controls():
 		var p = rect.get_center()
 		var on = feedback.enabled[i]
 		var c = art.palette[2] if on else PALE
-		label("音乐" if i==0 else "音效",p.x+15,p.y+6,17,c)
-		draw_set_transform(p-Vector2(22,0),0,Vector2(0.82,0.82))
+		label("音乐" if i==0 else "音效",p.x+15,p.y+8 if compact else p.y+6,26 if compact else 17,c)
+		draw_set_transform(p-Vector2(29 if compact else 22,0),0,Vector2.ONE*(1.12 if compact else .82))
 		match i:
 			0:
 				for x in [-9,6]:
@@ -1246,21 +1281,28 @@ func action_button(rect,caption,primary=false):
 	var tint = art.palette[2]
 	if primary: draw_rect(rect,Color(tint,0.88))
 	else: draw_line(rect.end-Vector2(rect.size.x,0),rect.end,Color(tint,0.22),1)
-	label(caption,center.x,center.y+7,19,art.palette[0] if primary else Color(art.ink_color(),.78))
+	label(caption,center.x,center.y+(10 if compact else 7),29 if compact else 19,art.palette[0] if primary else Color(art.ink_color(),.78))
 
 func pause_panel(mid):
 	panel()
-	for x in [235,245]:
-		draw_line(Vector2(x,mid-213),Vector2(x,mid-191),art.palette[2],5)
-	label("已暂停",240,mid-148,30)
-	label("第 %d 回合   ·   %d 分"%[wave,score],240,mid-109,17,PALE)
+	if compact:
+		label("已暂停",240,mid-325,36)
+		label("第 %d 回合   ·   %d 分"%[wave,score],240,mid-280,23,PALE)
+	else:
+		pause_heading(mid)
 	sound_controls()
 	action_button(menu_button(0),"继续游戏",true)
 	action_button(menu_button(1),"帮助")
 	action_button(menu_button(2),"重新开始")
 	if DEV_MENU: action_button(menu_button(3),"开发者")
 	action_button(menu_button(4),"画面设置")
-	label("v1.10.0",240,mid+299,13,PALE)
+	label("v1.10.1-rc1",240,mid+(370 if compact else 299),17 if compact else 13,PALE)
+
+func pause_heading(mid):
+	for x in [235,245]:
+		draw_line(Vector2(x,mid-213),Vector2(x,mid-191),art.palette[2],5)
+	label("已暂停",240,mid-148,30)
+	label("第 %d 回合   ·   %d 分"%[wave,score],240,mid-109,17,PALE)
 
 # 失守时物理已停。这里不驱动回合时钟，也没有重开后仍能执行的回调。
 func _process(dt):
@@ -1294,8 +1336,8 @@ func loss_panel(mid):
 	label("%d"%score,240,mid-40,50,Color(art.ink_color(),readout))
 	label("回合 %d   ·   最高分 %d"%[wave,best],240,mid+10,19,Color(PALE,readout))
 	var button=smoothstep(.53,.7,t)
-	draw_rect(Rect2(103,mid+60,274,66),Color(tint,button))
-	label("再来一局",240,mid+102,22,Color(INK,button))
+	draw_rect(again_target(),Color(tint,button))
+	label("再来一局",240,again_target().get_center().y+9,26 if compact else 22,Color(INK,button))
 
 func overlay():
 	var mid = board_h/2
@@ -1305,18 +1347,18 @@ func overlay():
 	draw_rect(Rect2(0,0,480,board_h),Color(art.palette[0],0.82))
 	if menu == Menu.VISUAL:
 		panel()
-		label("画面设置",240,mid-150,26)
-		label("点云与粒子精度",240,mid-107,16,PALE)
+		label("画面设置",240,mid-(285 if compact else 150),30)
+		label("点云与粒子精度",240,mid-(212 if compact else 107),22 if compact else 16,PALE)
 		for i in 3: action_button(quality_button(i),["低","中","高"][i],art.quality==i)
 		action_button(menu_button(0),"减少动态效果 · "+("开" if art.quiet else "关"),art.quiet)
-		label("开启后减缓潮汐，关闭震动和碎片",240,mid+101,16,PALE)
+		label("开启后减缓潮汐，关闭震动和碎片",240,mid+(180 if compact else 101),19 if compact else 16,PALE)
 		action_button(menu_button(2),"返回暂停")
 		return
 	if menu == Menu.DEVELOPER:
 		panel()
-		label("开发者",240,mid-141,28)
-		label("瞄准灵敏度曲线",240,mid-94,19,art.palette[2])
-		label("中间更精细，向两侧逐渐加速" if curved else "滑动距离与角度成正比",240,mid-44,16,PALE)
+		label("开发者",240,mid-(300 if compact else 141),28)
+		label("瞄准灵敏度曲线",240,mid-(236 if compact else 94),23 if compact else 19,art.palette[2])
+		label("中间更精细，向两侧逐渐加速" if curved else "滑动距离与角度成正比",240,mid-(175 if compact else 44),20 if compact else 16,PALE)
 		action_button(menu_button(0),"线性",not curved)
 		action_button(menu_button(1),"非线性",curved)
 		action_button(menu_button(2),"返回暂停")
@@ -1333,7 +1375,9 @@ func overlay():
 		return
 	panel()
 	label("击碎获得 · 本局永久" if page==0 else "触碰获得 · 回合叠加",240,mid-274,23,art.palette[2])
-	label("中央按住，左右滑动瞄准，松开发射，上滑取消" if page==0 else "下回合生效 · 飞行时轻触切换三倍速",240,mid-235,16,PALE)
+	var manual="中央按住，左右滑动瞄准，松开发射，上滑取消" if page==0 else "下回合生效 · 飞行时轻触切换三倍速"
+	if mouse_hint: manual="左键按住，左右拖动瞄准，松开发射，上拖取消" if page==0 else "下回合生效 · 飞行时左键切换三倍速"
+	label(manual,240,mid-235,16,PALE)
 	var y = mid-192
 	for k in INFO:
 		if (k in DURATION) != (page==1): continue
@@ -1346,7 +1390,8 @@ func overlay():
 		draw_string(FONT,Vector2(179,y+6),parts[1],HORIZONTAL_ALIGNMENT_LEFT,-1,16,Color("becbda"))
 		if page==1: label(str(DURATION[k]),404,y+6,16,art.palette[4])
 		y += 43 if page==0 else 51
-	label("%d / 2"%(page+1),240,mid+235,15,PALE)
+	label("%d / 2"%(page+1),240,mid+(216 if compact else 235),15,PALE)
+	if compact: mid+=30
 	label("<",84,mid+285,25,art.palette[2])
 	label("返回暂停",240,mid+285,20)
 	label(">",396,mid+285,25,art.palette[2])
@@ -1414,7 +1459,7 @@ func _draw():
 		if cancel_ready: hint = "松手取消 · 下滑恢复"
 		elif cancel_hint: hint = "继续上滑取消"
 		elif edge_hint > 0: hint = "请在屏幕中央按住"
-		elif not learned: hint = "中央按住左右滑动 · 松开发射 · 上滑取消"
+		elif not learned: hint = "左键按住拖动 · 松开发射 · 上拖取消" if mouse_hint else "中央按住左右滑动 · 松开发射 · 上滑取消"
 		if hint:
 			var ink = RED if cancel_ready else art.ink_color()
 			label(hint,240,board_h-77,16,ink)

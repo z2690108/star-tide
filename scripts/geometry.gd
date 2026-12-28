@@ -135,5 +135,46 @@ func test():
 				resize=dpr==3
 				if not run(g,size,dpr,[30,60,144][dpr-1]): return
 		migration(g)
+		late_round(g)
 		print("GEOMETRY PASS")
 	quit()
+
+func late_round(g):
+	# 同一个旧格式快照不包含全局随机流，显式设置相同的续玩种子。
+	var ref=[]
+	for size in SIZES:
+		for fast in [false,true]:
+			g.reset()
+			var data=FileAccess.get_file_as_bytes("res://tests/fixtures/400.dat")
+			var f=FileAccess.open(g.ROUND_FILE,FileAccess.WRITE)
+			f.store_buffer(data)
+			f.close()
+			assert(g.restore_round() and g.wave==400)
+			seed(19400)
+			g.fit_board(size,Rect2(Vector2.ZERO,size))
+			var peak=0
+			var states=[]
+			for shot in 2:
+				if shot==1:
+					g.count=43
+					g.level[g.MIRROR]=2
+					g.level[g.SPLIT]=2
+					g.refresh_stats()
+				g.events.clear()
+				g.press(Vector2(240,540))
+				g.release(Vector2(267,540),g.aim_started_ms+220)
+				if fast: g.press(Vector2(240,440))
+				assert(g.fast==fast)
+				for tick in 14400:
+					g._physics_process(1./60.)
+					peak=maxi(peak,g.balls.size())
+					if tick==30:
+						var rotated=Vector2(size.y,size.x)
+						g.fit_board(rotated,Rect2(Vector2(18,6),rotated-Vector2(46,20)))
+					if g.state in [g.AIM,g.LOST]: break
+				assert(g.state==g.AIM and g.wave==401+shot)
+				states.append(var_to_bytes([g.wave,g.score,g.rows_spawned,g.blocks,g.count,g.level,g.events,randi()]))
+			if ref.is_empty(): ref=states
+			assert(ref==states)
+			print("LATE ",size," fast=",fast," peak=",peak," score=",g.score)
+	DirAccess.remove_absolute(g.ROUND_FILE)
