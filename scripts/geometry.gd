@@ -1,0 +1,125 @@
+extends SceneTree
+
+# 直接跑主场景脚本。每一步比较原始 Variant 字节，不对生命、速度、坐标取整。
+const SIZES=[Vector2(480,840),Vector2(360,640),Vector2(390,844),Vector2(375,812),Vector2(768,1024),Vector2(1366,768),Vector2(1920,1080),Vector2(3440,1440)]
+const DRAGS=[0,37,-53,71,0,-89,51,-9,76,22]
+class Replay extends "res://main.gd":
+	var events=[]
+	func hit(cell,amount,direct=true,ball:Ball=null,point=Vector2.INF,outgoing=Vector2.ZERO,source_cell=null):
+		events.append([cell,amount,direct,point,outgoing,source_cell])
+		super.hit(cell,amount,direct,ball,point,outgoing,source_cell)
+	func collect(cell):
+		events.append([cell,blocks[cell].kind])
+		super.collect(cell)
+
+var reference=[]
+var scores=[]
+var steps=0
+var signature=HashingContext.new()
+var baseline=false
+var resize=false
+
+func snapshot(g):
+	var active=[]
+	for b in g.balls:
+		active.append([b.p,b.v,b.pierce_left,b.inside,b.split,b.used,b.contacts])
+	var data=var_to_bytes([g.state,g.wave,g.score,g.count,g.rows_spawned,g.level,g.earned,g.pending,g.delay,g.timer,g.direction,g.blocks,g.events,active,g.loss_x])
+	g.events.clear()
+	if baseline:
+		reference.append(data)
+		signature.update(data)
+	elif steps>=reference.size() or reference[steps]!=data:
+		print("首处分歧 step=",steps," expected=",bytes_to_var(reference[steps]) if steps<reference.size() else null," got=",bytes_to_var(data))
+		quit(1)
+		return false
+	steps+=1
+	return true
+
+func run(g,size,dpr,rate):
+	seed(1001)
+	g.reset()
+	g.curved=true
+	g.learned=true
+	g.events.clear()
+	steps=0
+	var area=size*dpr
+	if g.has_method("fit_board"): g.fit_board(area,Rect2(Vector2.ZERO,area))
+	if not snapshot(g): return false
+	var accumulator=0
+	var first=[]
+	for i in 100:
+		var start=Vector2(240,540)
+		var end=start+Vector2(DRAGS[i%10],0)
+		g.press(start)
+		g.release(end,g.aim_started_ms+220)
+		while g.state not in [g.AIM,g.LOST]:
+			accumulator+=60
+			while accumulator>=rate and g.state not in [g.AIM,g.LOST]:
+				accumulator-=rate
+				if resize and steps%83==0:
+					var other=SIZES[(steps/83)%8]
+					g.fit_board(other,Rect2(Vector2.ZERO,other))
+				g._physics_process(1./60.)
+				if not snapshot(g): return false
+				assert(steps<100000)
+		if i<10: first.append(g.score)
+		if g.state==g.LOST: break
+	# 连续读取后续全局随机数，只在终局检查，避免改变补行顺序。
+	for i in 16: g.events.append(randi())
+	if not snapshot(g): return false
+	if baseline:
+		scores=first
+		print("TRACE ",signature.finish().hex_encode()," scores=",first," lost=",g.wave," steps=",steps," h=",g.board_h)
+	else:
+		assert(steps==reference.size() and g.state==g.LOST and g.board_h==840)
+		print("PASS ",size," DPR=",dpr," Hz=",rate," steps=",steps," scores=",first," lost=",g.wave)
+	return true
+
+func migration(g):
+	g.reset()
+	g.add_block(Vector2i(2,-4),100,g.PLAIN)
+	g.blocks[Vector2i(2,-4)].hp=13
+	var prior=[80,73,40840,21,12.5,{g.PAD:2,g.FLOAT:2},g.blocks.duplicate(true)]
+	var f=FileAccess.open(g.ROUND_FILE,FileAccess.WRITE)
+	f.store_var(prior)
+	f.close()
+	var raw=FileAccess.get_file_as_bytes(g.ROUND_FILE)
+	assert(g.restore_round() and g.legacy_round and g.board_h==1032)
+	assert(FileAccess.get_file_as_bytes(g.ROUND_FILE+".legacy")==raw)
+	assert([g.wave,g.rows_spawned,g.score,g.count,g.elapsed,g.level,g.blocks]==prior)
+	assert(g.center(Vector2i(2,-4)).y-31>g.LIMIT)
+	g.reset()
+	assert(g.board_h==840 and not g.legacy_round)
+	assert(g.restore_round() and g.board_h==1032 and g.blocks==prior[6])
+	for area in SIZES:
+		g.fit_board(area,Rect2(Vector2(8,28),area-Vector2(12,56)))
+		assert(g.board_h==1032 and g.to_global(Vector2(480,1032)).y<=area.y-27.99)
+	g.reset()
+	g.press(Vector2(240,540))
+	g.layout()
+	g.release(Vector2(240,540),g.aim_started_ms+220)
+	assert(g.state==g.AIM and g.wave==1 and not g.aiming)
+	print("MIGRATION PASS")
+
+func _initialize():
+	call_deferred("test")
+
+func test():
+	var g=Replay.new()
+	if FileAccess.file_exists(g.ROUND_FILE) or FileAccess.file_exists("user://record.cfg"):
+		quit(1)
+		return
+	root.add_child(g)
+	g.set_physics_process(false)
+	baseline=true
+	signature.start(HashingContext.HASH_SHA256)
+	if not run(g,SIZES[0],1,60): return
+	if g.has_method("fit_board"):
+		baseline=false
+		for size in SIZES:
+			for dpr in [1,2,3]:
+				resize=dpr==3
+				if not run(g,size,dpr,[30,60,144][dpr-1]): return
+		migration(g)
+		print("GEOMETRY PASS")
+	quit()

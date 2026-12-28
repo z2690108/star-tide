@@ -11,6 +11,11 @@ const LILAC = Color("cf9aff")
 const RED = Color("ff6483")
 const PALE = Color("acbfe3")
 const INK = Color("080e26")
+const BOARD_WIDTH = 480
+const BOARD_HEIGHT = 840
+const LEFT_WALL = 16
+const RIGHT_WALL = 464
+const GRID_SIZE = 64
 const ORIGIN = Vector2(240, 60)
 const LIMIT = 92
 const GRAVITY = 820.0
@@ -49,7 +54,12 @@ var shake_side = 1.0
 var count = 1
 var wave = 1
 var rows_spawned = 0
-var board_h = 840.0
+# 只有读入旧局时可能使用额外的完整网格行，禁止从窗口反推。
+var board_h = float(BOARD_HEIGHT)
+var legacy_round = false
+var browser_layout
+var browser_callback
+var mouse_down = false
 var radius = 7.0
 var gravity = GRAVITY
 var rebound = BOUNCE
@@ -104,10 +114,37 @@ var touch_id = -1
 var toast = 0
 var toast_time = 0.0
 
+func cancel_pointer():
+	touch_id=-1
+	mouse_down=false
+	if aiming:
+		stop_aim()
+		queue_redraw()
+
+func browser_changed(args):
+	cancel_pointer()
+	if args[0]=="layout": layout()
+
 func layout():
-	var area = get_viewport_rect().size
-	position.x = (area.x-480)/2
-	board_h = maxf(840,area.y)
+	var area=get_viewport_rect().size
+	if area.x<=0 or area.y<=0: return
+	var safe=Rect2(Vector2.ZERO,area)
+	if browser_layout:
+		var inset=browser_layout.insets()
+		safe.position=area*Vector2(inset[0],inset[1])
+		safe.size=area-safe.position-area*Vector2(inset[2],inset[3])
+	elif OS.has_feature("mobile"):
+		safe=safe.intersection(Rect2(DisplayServer.get_display_safe_area()))
+	fit_board(area,safe)
+
+func fit_board(area:Vector2,safe:Rect2):
+	if not safe.has_area(): return
+	cancel_pointer()
+	var logical=Vector2(BOARD_WIDTH,board_h)
+	var zoom=minf(safe.size.x/logical.x,safe.size.y/logical.y)
+	scale=Vector2.ONE*zoom
+	position=safe.position+(safe.size-logical*zoom)*0.5
+	if backdrop: backdrop.fit(Rect2(-position/zoom,area/zoom))
 	guide_dirty = true
 	# 亚像素画幅下也绘制抗锯齿警戒线，判定仍使用原始 LIMIT。
 	warning_dashes.clear()
@@ -126,13 +163,13 @@ func clear_shake():
 	shake_power = 0.0
 
 func _notification(what):
+	if what==NOTIFICATION_WM_MOUSE_EXIT and mouse_down: cancel_pointer()
 	if what in [NOTIFICATION_APPLICATION_FOCUS_IN,NOTIFICATION_APPLICATION_RESUMED]:
 		view_active = true
 		if feedback: feedback.realign=true
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED]:
 		view_active = false
-		touch_id = -1
-		if aiming: stop_aim()
+		cancel_pointer()
 		clear_shake()
 		queue_redraw()
 
@@ -200,7 +237,11 @@ func _ready():
 	cuts=preload("res://art/cuts.gd").new()
 	cuts.show_behind_parent=true
 	add_child(cuts)
-	backdrop.sync(art,board_h)
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval(FileAccess.get_file_as_string("res://art/window.js"),true)
+		browser_layout=JavaScriptBridge.get_interface("StarTideWindow")
+		browser_callback=JavaScriptBridge.create_callback(browser_changed)
+		browser_layout.listen(browser_callback)
 	layout()
 	get_viewport().size_changed.connect(layout)
 	var save = ConfigFile.new()
@@ -214,10 +255,13 @@ func _ready():
 # 仅在回合边界保存，页面重载最多重打当前一轮。Web 的 user:// 由浏览器持久化。
 const ROUND_FILE = "user://star-round-v1.dat"
 
+var save_blocked=false
+
 func save_round():
+	if save_blocked: return
 	var file = FileAccess.open(ROUND_FILE,FileAccess.WRITE)
 	if file:
-		file.store_var([wave,rows_spawned,score,count,elapsed,level,blocks])
+		file.store_var([wave,rows_spawned,score,count,elapsed,level,blocks,board_h,legacy_round])
 		file.close()
 
 func restore_round() -> bool:
@@ -225,7 +269,7 @@ func restore_round() -> bool:
 	var file = FileAccess.open(ROUND_FILE,FileAccess.READ)
 	if not file or file.get_length() < 4 or file.get_length() > 262144: return false
 	var data = file.get_var(false)
-	if not data is Array or data.size() != 7: return false
+	if not data is Array or data.size() not in [7,9]: return false
 	for i in 4:
 		if not data[i] is int or data[i] < 0: return false
 	if data[0] < 2 or data[1] >= data[0] or data[3] < 1 or data[3] > data[0]+1: return false
@@ -247,6 +291,23 @@ func restore_round() -> bool:
 				var row = maxi(1,data[1]-(8-cell.y))
 				b.initial_hp = maxi(b.hp,mini(6,1+floori(row/8.0)))
 			if not b.initial_hp is int or b.initial_hp < b.hp or b.hp < 1: return false
+	file.close()
+	var height=float(BOARD_HEIGHT)
+	if data.size()==7:
+		# 原档不记录窗口高度。向上按整行扩展，直至最高砖的包围圆完全在危险线下。
+		for cell in data[6]:
+			height=maxf(height,BOARD_HEIGHT+maxi(0,-1-cell.y)*GRID_SIZE)
+		var backup=ROUND_FILE+".legacy"
+		if not FileAccess.file_exists(backup):
+			if DirAccess.copy_absolute(ROUND_FILE,backup)!=OK:
+				push_error("无法备份旧局，保留原存档")
+				save_blocked=true
+	else:
+		if not data[7] is float or not data[8] is bool: return false
+		height=data[7]
+		if not is_finite(height) or height<BOARD_HEIGHT or (not data[8] and height!=BOARD_HEIGHT): return false
+	legacy_round=data.size()==7 or data[8]
+	board_h=height
 	wave = data[0]
 	rows_spawned = data[1]
 	score = data[2]
@@ -258,6 +319,8 @@ func restore_round() -> bool:
 	for brick_data in blocks.values(): brick_data.flash=0.0
 	refresh_stats()
 	guide_dirty = true
+	if is_inside_tree(): layout()
+	if data.size()==7: save_round()
 	return true
 
 func finish_round():
@@ -269,6 +332,12 @@ var loss_time = 1.
 var loss_x = 240.
 
 func reset():
+	loss_x=ORIGIN.x
+	legacy_round=false
+	save_blocked=false
+	if board_h!=BOARD_HEIGHT:
+		board_h=float(BOARD_HEIGHT)
+		if is_inside_tree(): layout()
 	loss_time=1.
 	danger=0.
 	if feedback: feedback.restart()
@@ -318,24 +387,45 @@ func add_block(cell,hp,kind):
 	if kind in TRAPS or kind==PLAIN: blocks[cell].initial_hp = hp
 
 func center(cell):
-	return Vector2(48+64*cell.x,board_h-645+64*cell.y)
+	return Vector2(LEFT_WALL+GRID_SIZE*0.5+GRID_SIZE*cell.x,board_h-645+GRID_SIZE*cell.y)
 
 func _input(e):
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_ESCAPE:
+		if browser_layout and browser_layout.fullscreen(): return
+		cancel_pointer()
+		if state==LOST: return
+		if menu==Menu.CLOSED:
+			clear_shake()
+			menu=Menu.PAUSE
+		else:
+			menu=Menu.CLOSED if menu==Menu.PAUSE else Menu.PAUSE
+		queue_redraw()
+		get_viewport().set_input_as_handled()
+		return
+	if not (e is InputEventMouse or e is InputEventScreenTouch or e is InputEventScreenDrag): return
+	# Godot 已把设备像素转换到视口，唯一逆变换是球场节点自身。
+	var p=to_local(e.position).snapped(Vector2.ONE*.001)
+	var inside=Rect2(0,0,BOARD_WIDTH,board_h).has_point(p)
 	if e is InputEventScreenTouch:
-		if e.pressed and touch_id == -1:
-			touch_id = e.index
-			press(to_local(e.position))
-		elif not e.pressed and e.index == touch_id:
-			touch_id = -1
-			if e.canceled and aiming: stop_aim()
-			release(to_local(e.position))
-	elif e is InputEventScreenDrag and e.index == touch_id:
-		point_at(to_local(e.position))
-	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and touch_id == -1:
-		if e.pressed: press(to_local(e.position))
-		else: release(to_local(e.position))
-	elif e is InputEventMouseMotion and touch_id == -1:
-		point_at(to_local(e.position))
+		if e.pressed and inside and touch_id==-1 and not mouse_down:
+			touch_id=e.index
+			press(p)
+		elif not e.pressed and e.index==touch_id:
+			touch_id=-1
+			if e.canceled or not inside: cancel_pointer()
+			else: release(p)
+	elif e is InputEventScreenDrag and e.index==touch_id:
+		point_at(p)
+	elif e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and touch_id==-1:
+		if e.pressed and inside:
+			mouse_down=true
+			press(p)
+		elif not e.pressed and mouse_down:
+			mouse_down=false
+			if inside: release(p)
+			else: cancel_pointer()
+	elif e is InputEventMouseMotion and mouse_down:
+		point_at(p)
 
 func quality_button(i):
 	return Rect2(84+106*i,board_h/2-82,100,58)
@@ -620,8 +710,8 @@ func drain_y(x):
 func move_ball(ball: Ball,dt: float,preview=false) -> bool:
 	var v = ball.v + Vector2.DOWN*gravity*dt
 	var p = ball.p + v*dt
-	if p.x < 16+radius or p.x > 464-radius:
-		p.x = clampf(p.x,16+radius,464-radius)
+	if p.x < LEFT_WALL+radius or p.x > RIGHT_WALL-radius:
+		p.x = clampf(p.x,LEFT_WALL+radius,RIGHT_WALL-radius)
 		v.x *= -1
 		if render_fx and not preview:
 			art.corner(ball,p,balls.size())
@@ -746,7 +836,7 @@ func advance():
 		return
 	var shifted = {}
 	for cell in blocks:
-		if center(cell).y-64-31 <= LIMIT and blocks[cell].kind in DURATION: continue
+		if center(cell).y-GRID_SIZE-31 <= LIMIT and blocks[cell].kind in DURATION: continue
 		shifted[cell+Vector2i.UP] = blocks[cell]
 	blocks = shifted
 	# 同行从左到右选择主落点。判定仍取原来的包围半径，音色取换章前的画面。
@@ -1165,7 +1255,7 @@ func pause_panel(mid):
 	action_button(menu_button(2),"重新开始")
 	if DEV_MENU: action_button(menu_button(3),"开发者")
 	action_button(menu_button(4),"画面设置")
-	label("v1.9.2-rc2",240,mid+299,13,PALE)
+	label("v1.10.0",240,mid+299,13,PALE)
 
 # 失守时物理已停。这里不驱动回合时钟，也没有重开后仍能执行的回调。
 func _process(dt):

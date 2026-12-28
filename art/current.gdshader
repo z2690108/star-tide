@@ -3,6 +3,7 @@ render_mode unshaded, blend_add;
 uniform float phase;
 uniform float detail = 1.0;
 uniform float height_px;
+uniform vec2 span=vec2(0.,480.);
 uniform vec3 audio;
 uniform float charge;
 uniform float bloom;
@@ -63,6 +64,7 @@ void vertex(){
 	float lens = 1.0/(1.0-0.064*z);
 	vec2 pos = vec2(240.0,h*0.35)+vec2((x-0.5)*568.0,(y-0.35)*h)*lens;
 
+	pos.x = span.x + pos.x * span.y / 480.0;
 	pos.y += 18.0*bloom*sin(3.0*a+w+t);
 
 	float d = distance(pos,impact);

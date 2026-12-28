@@ -56,6 +56,21 @@ func density(level):
 		batch.set_instance_transform_2d(i,Transform2D.IDENTITY)
 		batch.set_instance_custom_data(i,seed4)
 	field.multimesh = batch
+	fit(window_rect)
+
+var window_rect=Rect2(0,0,480,840)
+
+func fit(rect:Rect2):
+	window_rect=rect
+	# 以同一片曲面覆盖窗口。超宽窗口限制离屏像素，固定实例上限。
+	var ratio=minf(1.,minf(1536./rect.size.x,1200./rect.size.y))
+	surface.size=Vector2i((rect.size*ratio).ceil()).max(Vector2i.ONE)
+	var zoom=Vector2(surface.size)/rect.size
+	sky.scale=zoom
+	sky.position=-rect.position*zoom
+	if field.multimesh: field.multimesh.custom_aabb=AABB(Vector3(rect.position.x-64,rect.position.y-64,-1),Vector3(rect.size.x+128,rect.size.y+128,2))
+	shader.set_shader_parameter("span",Vector2(rect.position.x,rect.size.x))
+	queue_redraw()
 
 func sync(fx,h,force=true):
 	var frame = Engine.get_process_frames()
@@ -75,7 +90,7 @@ func sync(fx,h,force=true):
 	shader.set_shader_parameter("detail",budget)
 	if height!=h:
 		height=h
-		surface.size=Vector2i(480,ceili(h))
+
 		queue_redraw()
 	base = fx.palette[0]
 	tint = fx.palette[1]
@@ -94,10 +109,10 @@ func sync(fx,h,force=true):
 	surface.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _draw():
-	draw_texture(surface.get_texture(),Vector2.ZERO)
+	draw_texture_rect(surface.get_texture(),window_rect,false)
 
 func paint_sky():
-	sky.draw_rect(Rect2(0,0,480,height),base)
+	sky.draw_rect(window_rect,base)
 	var y = minf(height,1050)*0.35
 	sky.draw_texture_rect(gradient,Rect2(-220,y-262,670,520),false,Color(tint,0.22))
 	sky.draw_texture_rect(gradient,Rect2(120,y-180,600,490),false,Color(tint,0.13))
