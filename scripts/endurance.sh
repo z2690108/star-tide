@@ -3,7 +3,7 @@ set -euo pipefail
 out=$(mktemp -d)
 trial() {
     local log=$out/$1-$2-$3.log
-    XDG_DATA_HOME=$(mktemp -d) godot --headless --resolution 480x840 --script scripts/endurance.gd -- "$@" |& tee "$log"
+    XDG_DATA_HOME=$(mktemp -d) godot --headless --quit-after 1 --resolution 480x840 --script scripts/endurance.gd -- "$@" |& tee "$log"
     grep -qx 'ENDURANCE PASS' "$log"
     if grep -E 'ERROR:|Assertion failed' "$log"; then exit 1; fi
     grep '^RESULT ' "$log" | tail -1 >> "${GITHUB_STEP_SUMMARY:-/dev/null}"

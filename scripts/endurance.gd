@@ -80,10 +80,20 @@ func _initialize():
 		if policy=="casual" and turn>1:
 			target.x=clampf(snappedf(target.x-240.,64.)+240.+rng.randf_range(-24.,24.),16.,464.)
 		Sim.fire_at(g,target)
-		for tick in 7200:
+		# 极晚期高耐久砖可能使少数球多次回弹。保留每个物理步，单列超长回合。
+		var ticks=0
+		while ticks<72000:
 			g._physics_process(1./60.)
+			ticks+=1
 			if g.state in [g.AIM,g.LOST]: break
-		assert(g.state in [g.AIM,g.LOST] and g.wave==turn+1)
+			if ticks%7200==0:
+				print("SLOW ",[policy,sample,variant,turn,ticks,g.pending,g.balls.size(),g.score])
+		if g.state not in [g.AIM,g.LOST] or g.wave!=turn+1:
+			push_error("未正常结算，禁止当作失守或存活 %s" % str([sample,variant,turn,ticks]))
+			g.free()
+			quit(1)
+			return
+		if ticks>7200: print("SETTLED ",[turn,ticks,g.score])
 		if imminent and g.state!=g.LOST:
 			saves+=1
 			if is_late: late_saves+=1
