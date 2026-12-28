@@ -83,7 +83,7 @@ def check(browser,url,mode,fx,touch,baseline=False):
     p.evaluate('Promise.all(probes.map(p=>p.ctx.suspend()))')
     p.evaluate('navigator.mediaDevices.dispatchEvent(new Event("devicechange"))')
     p.wait_for_function('probes.every(p=>p.ctx.state==="running")',timeout=5000)
-    assert p.evaluate('probes.find(p=>p.music).started.length===2')
+    assert p.evaluate('probes.find(p=>p.music).started.filter(s=>Math.abs(s[0]-96)<.002).length===2')
     if mode=='pending':
         # 390×844 的真实菜单触控。暂停时音乐仍应前进，静音后输出降为零。
         def tap(x,y):
@@ -100,8 +100,53 @@ def check(browser,url,mode,fx,touch,baseline=False):
         assert p.evaluate('probes.find(p=>p.music).peak>.0001')
         assert p.evaluate('StarTideMusic.position()')>pos
         tap(188,382)
-        assert p.evaluate('probes.length===2&&probes.find(p=>p.music).started.length===2')
+        assert p.evaluate('probes.length===2&&probes.find(p=>p.music).started.filter(s=>Math.abs(s[0]-96)<.002).length===2')
         print('pause / mute / resume PASS',flush=True)
+    p.close()
+
+# 设备策略模拟，不能替代 iPhone 真机。旧回归只挂起第一次 resume，
+# 同一次按下中的第二次请求也能解除它，没覆盖“所有请求都等到触摸内启动音源”。
+IOS = """
+let permitted=false;
+addEventListener('touchend',e=>{
+ if (e.isTrusted && e.target.id==='sound-retry') permitted=true;
+},true);
+const hook=AudioBufferSourceNode.prototype.start;
+AudioBufferSourceNode.prototype.start=function(...args){
+ const e=window.event;
+ if(!window.tapOnly && e?.isTrusted && e.type==='touchend' && this.buffer.length===1)
+   permitted=true;
+ return hook.apply(this,args)
+};
+const Actual=window.AudioContext;
+window.AudioContext=new Proxy(Actual,{construct(C,args){
+ const ctx=new C(...args);
+ const resume=ctx.resume.bind(ctx);
+ ctx.suspend();
+ ctx.resume=()=>permitted ? resume() : new Promise(()=>{});
+ return ctx;
+}});
+"""
+
+def check_iphone_path(browser,url,tap_only):
+    p=browser.new_page(viewport={'width':390,'height':844},has_touch=True,is_mobile=True,
+                       user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 CriOS/136.0 Mobile/15E148 Safari/604.1')
+    p.add_init_script('window.tapOnly='+str(tap_only).lower()+';'+INJECT+IOS)
+    p.goto(url,timeout=90000)
+    p.locator('#status').wait_for(state='hidden',timeout=90000)
+    p.wait_for_function('!!window.StarTideAudio')
+    gesture(p,True)
+    assert p.evaluate('clicks===0')
+    if tap_only:
+        p.locator('#sound-retry').tap(timeout=6500)
+    p.wait_for_function('StarTideMusic.position()>.25&&probes[0].peak>.0001',timeout=10000)
+    p.locator('#sound-retry').wait_for(state='detached',timeout=4000)
+    events=p.evaluate('probes[0].started.map(e=>e[0])')
+    assert p.evaluate('probes.length===1')
+    assert sum(abs(length-96)<.002 for length in events)==2
+    if not tap_only:
+        assert sum(abs(length-.156)<.002 for length in events)==1
+    print('iOS branch, tap only',tap_only,'PASS',events[:8],flush=True)
     p.close()
 
 if __name__=='__main__':
@@ -118,5 +163,7 @@ if __name__=='__main__':
         if not args.baseline:
             check(b,url,'reject','pending',False)
             check(b,url,'','',True)
+            check_iphone_path(b,url,False)
+            check_iphone_path(b,url,True)
         b.close()
     server.shutdown()

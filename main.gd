@@ -1165,7 +1165,7 @@ func pause_panel(mid):
 	action_button(menu_button(2),"重新开始")
 	if DEV_MENU: action_button(menu_button(3),"开发者")
 	action_button(menu_button(4),"画面设置")
-	label("v1.9.1",240,mid+299,13,PALE)
+	label("v1.9.2-rc1",240,mid+299,13,PALE)
 
 # 失守时物理已停。这里不驱动回合时钟，也没有重开后仍能执行的回调。
 func _process(dt):

@@ -73,7 +73,7 @@ func unlock():
 	if DisplayServer.get_name()=="headless": return
 	if gate:
 		gate.resume()
-		unlocked=gate.status()=="running"
+		unlocked=gate.status() in ["running","untracked"]
 		if not gate.active(): return
 	else:
 		unlocked=true
@@ -137,7 +137,7 @@ func sync_layers(art):
 	music.volume_db=-5.+common-duck*.35
 	var level=-4.+common-duck
 	if web:
-		if master>0. and gate.musicStatus()=="running":
+		if master>0. and gate.ctx():
 			for id in [-1,left,right]:
 				if not web.has(id):
 					var name="bed" if id==-1 else BANKS[id]
@@ -165,7 +165,7 @@ func _process(dt):
 	if not initialized:
 		if gate and gate.active(): unlock()
 		if not initialized: return
-	if gate: unlocked=gate.status()=="running"
+	if gate: unlocked=gate.status() in ["running","untracked"]
 	if launch_deadline>0:
 		if clock.call()>launch_deadline: launch_deadline=0
 		elif unlocked:
@@ -253,7 +253,7 @@ func emit_at(action,x,rank,db,group="",note=-1,bank=-1) -> bool:
 func launch():
 	last_note=-1
 	# 松手与浏览器实际恢复可能相隔一次事件循环。只补当前发射，绝不等音乐解码。
-	if gate: unlocked=gate.status()=="running"
+	if gate: unlocked=gate.status() in ["running","untracked"]
 	if gate and enabled[1] and not unlocked:
 		launch_deadline=clock.call()+180
 		return
