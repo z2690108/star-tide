@@ -1,0 +1,84 @@
+name: ST-019 幂函数配对长测
+on:
+  workflow_dispatch:
+    inputs:
+      holdout:
+        description: 独立留出组，800 至 1000 回合
+        type: boolean
+        default: false
+      shortlist:
+        description: 留出组额外系数，空格分隔
+        default: "0.22 0.35"
+  schedule:
+    - cron: '13 3 2 * *'
+  push:
+    branches: [st019-power, st019-holdout]
+permissions:
+  contents: read
+jobs:
+  shard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: >-
+          ${{ fromJSON((inputs.holdout || github.ref_name == 'st019-holdout') &&
+            '[2000,2001,2002,2003]' ||
+            '[1000,1001,1002,1003,1004,1005,1006,1007,1008,1009,1010,1011,1012,1013,1014,1015]') }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 安装并校验 Godot 4.7.2
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          echo '9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65  godot.zip' | sha512sum -c -
+          unzip -q godot.zip
+          mkdir bin
+          mv Godot_v4.7.2-stable_linux.x86_64 bin/godot
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: 从首回合模拟并核对前段完整性
+        env:
+          SEED: ${{ matrix.seed }}
+          SHORT: ${{ inputs.shortlist || '0.22 0.35' }}
+          PARALLEL: 4
+        run: |
+          godot --headless --editor --import
+          if (( SEED >= 2000 )); then
+            [[ "$SHORT" =~ ^0\.(22|35|42|50)(\ 0\.(22|35|42|50))*$ ]]
+            bash scripts/power.sh raw "$SEED" "$((SEED%2 ? 800 : 1000))" "0 $SHORT"
+          else
+            bash scripts/power.sh raw "$SEED" 500
+          fi
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: sample-${{ matrix.seed }}
+          path: raw/
+          if-no-files-found: error
+  summarize:
+    needs: shard
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sample-*
+          path: raw
+          merge-multiple: true
+      - run: |
+          python3 scripts/power_report.py raw report
+          cat report/summary.md >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import gzip,base64,pathlib
+          for f in sorted(pathlib.Path('raw').glob('*.csv')):
+              print('CSVROW',f.name,base64.b64encode(gzip.compress(f.read_bytes())).decode())
+          PY
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: distribution
+          path: report/
