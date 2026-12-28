@@ -1,5 +1,10 @@
 # 星潮版本记录
 
+## v1.9.2-rc2 · ST-016 自动播放与无提示恢复
+
+- 根据首屏无声反馈，移除 audio/web_music.js 与 audio/feedback.gd 对第一次操作的等待，并删除弹出的开声按钮。保留独立开关、设备恢复与首次触摸重试。main.gd 仅改版本号。
+- scripts/test_web_audio.py 新增允许自动播放时的零手势音频输出测试和无按钮重试。Godot smoke、压力测试及 8 项统计回归通过。公开首页自动播放与受限恢复模拟通过。iPhone Chrome 真机播放策略、静音键和外放待验收。
+
 ## v1.9.2-rc1 · ST-016 iPhone Chrome 首次拖动出声修复候选
 
 - audio/web_music.js 在可信触摸回调内同步启动静音帧，iOS 共用设备输出，检查时钟推进，受阻时提供“轻点开声”。

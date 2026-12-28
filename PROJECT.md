@@ -1,10 +1,16 @@
-# 星潮开发交接 · v1.9.2-rc1
+# 星潮开发交接 · v1.9.2-rc2
 
-## ST-016 · v1.9.2-rc1 首发出声候选
+## ST-016 · v1.9.2-rc2 自动播放候选
+
+反馈要求打开网页即尝试播放且不提示点按。rc1 的脚本与游戏控制器均等待首次交互，现已移除限制和提示。沿用保存的声音设置。受浏览器策略限制时随正常操作静默重试。不改配器、输入、数值或存档。技术细节见 [AUDIO.md](AUDIO.md)。
+
+Chromium 放行有声自动播放时在用户激活前采到非零音乐。桌面 WebKit 390×844 首次触摸前两轨已播放约 1.91 秒。Godot 4.7.2 隔离 smoke、170 球压力和 8 项统计测试通过。[分支 CI](https://github.com/z2690108/star-tide/actions/runs/52217059581) 通过。公开首页 PCK、暂停页版本、零手势播放和两种模拟受限重试均已复核。下一步在实体 iPhone Chrome 分别记录首屏和首次正常拖动后的音乐与发射声，复核系统静音、后台及蓝牙切换。
+
+## ST-016 · v1.9.2-rc1 历史
 
 用户在 iPhone Chrome 首次拖动发射无声，点暂停才恢复。此次只调整网页音频启动流程，保留 v1.9.1 玩法、配器和存档。公开首页 PCK 和暂停页版本已核对。Godot 4.7.2 隔离 smoke、170 球压力、8 项统计测试及[分支回归](https://github.com/z2690108/star-tide/actions/runs/52208637542)通过。[主分支对照](https://github.com/z2690108/star-tide/actions/runs/52208984524)四策略共 32 个里程碑达标率不变。公开首页两种受限手势模拟均通过。复现和回退方法见 [AUDIO.md](AUDIO.md)。
 
-下一步在实体 iPhone Chrome 从新页面直接拖动松手，分别确认发射声和音乐，记录是否出现“轻点开声”及轻点后的结果。尚需复测锁屏、蓝牙、听感和安全区。
+此版的“轻点开声”已于 rc2 移除。
 
 ## ST-016 · v1.9.1 历史，收到 iPhone Chrome 首发无声反馈
 
@@ -36,7 +42,10 @@ ST-006 已验收。ST-003 经 st-003-ci 分支开发，核心提交 `a7bd08c` �
 
 | 核对项 | 本次交接基线 |
 |---|---|
-| 公开测试版 | [v1.9.2-rc1](https://github.com/z2690108/star-tide/tree/v1.9.2-rc1) 源码 `1302704`，ST-016 待 iPhone 验收 |
+| 公开测试版 | [v1.9.2-rc2](https://github.com/z2690108/star-tide/tree/v1.9.2-rc2) 源码 `c1c8262`，ST-016 待 iPhone 验收 |
+| 网页构建 | [web-v1.9.2-rc2](https://github.com/z2690108/star-tide/tree/web-v1.9.2-rc2) 对应 gh-pages `d0ff4aa` |
+| v1.9.2-rc2 发布包 index.pck SHA-256 | `6c7f3d27d0bcbfe05fa2148a9c0fa2783c263aa184437530f233b449021425c5` |
+| 上版 | [v1.9.2-rc1](https://github.com/z2690108/star-tide/tree/v1.9.2-rc1) 源码 `1302704`，ST-016 待 iPhone 验收 |
 | 网页构建 | [web-v1.9.2-rc1](https://github.com/z2690108/star-tide/tree/web-v1.9.2-rc1) 对应 gh-pages `2f8bb57` |
 | v1.9.2-rc1 发布包 index.pck SHA-256 | `4994d0f85ac9a91b97ae83d2295ab221b677e2f0df11e488c15eeafa786a6a8f` |
 | 上版 | [v1.9.1](https://github.com/z2690108/star-tide/tree/v1.9.1) 源码 `bd60e4d`，ST-016 待验收 |
