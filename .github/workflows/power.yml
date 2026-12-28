@@ -47,6 +47,8 @@ jobs:
           PARALLEL: 4
         run: |
           godot --headless --editor --import
+          XDG_DATA_HOME=$(mktemp -d) godot --headless --quit-after 1 --script scripts/power_guard.gd 2>&1 | tee guard.log
+          grep -q "^GUARD PASS" guard.log && ! grep -q "ERROR:" guard.log || exit 1
           if (( SEED >= 2000 )); then
             [[ "$SHORT" =~ ^0\.(22|35|42|50)(\ 0\.(22|35|42|50))*$ ]]
             bash scripts/power.sh raw "$SEED" "$((SEED%2 ? 800 : 1000))" "0 $SHORT"
