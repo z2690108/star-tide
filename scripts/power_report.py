@@ -36,6 +36,7 @@ def main(root,out):
     dist=[]
     total=[]
     windows=[(301,400),(401,500),(301,500)]
+    caps={}
     for path in sorted(root.glob('*.csv')):
         if 'linear' in path.name:continue
         with path.open() as f:
@@ -46,16 +47,17 @@ def main(root,out):
         assert all((r['policy'],r['seed'],r['delta'])==key and r['turn']==i and (not r['lost'] or i==len(rows)) for i,r in enumerate(rows,1))
         cap=500 if key[1]<2000 else 800 if key[1]%2 else 1000
         assert rows[-1]['lost'] or len(rows)==cap
+        caps[key[1]]=cap
         games[key]=rows
         total.extend(rows)
-        for start,end in windows+[(1,cap)]:
+        for start,end in windows+[(1,cap)]+[(a,b) for a,b in [(501,800),(801,1000)] if cap>=b]:
             dist.append(dict(policy=key[0],seed=key[1],delta=key[2],window=f'{start}-{end}',alive=int(len(rows)>=end and not rows[end-1]['lost']),**metrics(rows[start-1:end])))
     dump(out/'rounds.csv',total)
     dump(out/'games.csv',dist)
     seeds=sorted({k[1] for k in games})
     candidates=sorted({k[2] for k in games})
     assert len(games)==2*len(seeds)*len(candidates)
-    lines=['# ST-019 · 配对分布','',f'每策略 {len(seeds)} 个种子。各局等权，% 按实际到达的回合计。失败轮计入，救场无临危留空。耗时为 1× 模拟秒。','',
+    lines=['# ST-019 · 配对分布','',f'每策略 {len(seeds)} 个种子。各局等权，% 按实际到达的回合计。失败轮计入，救场无临危留空。耗时为 1× 模拟秒。800 回合封顶的种子不计入 801–1000 的分母。','',
            '|窗口|策略|δ|有效局/轮|存活局|底三行 P25/50/75|清屏中位|临危中位|救场次数/临危|耗时 P50/95/99|',
            '|---|---|---|---|---|---|---|---|---|---|']
     curves=[]
@@ -70,8 +72,9 @@ def main(root,out):
             sample=[games[policy,s,d] for s in seeds]
             for t in range(1,max(map(len,sample))+1):
                 exposed=[g[t-1] for g in sample if len(g)>=t]
-                curves.append(dict(delta=d,policy=policy,turn=t,alive=sum(1-r['lost'] for r in exposed)/len(seeds),**metrics(exposed)))
-            for start,end in windows:
+                assigned=sum(caps[s]>=t for s in seeds)
+                curves.append(dict(delta=d,policy=policy,turn=t,assigned=assigned,alive=sum(1-r['lost'] for r in exposed)/assigned,**metrics(exposed)))
+            for start,end in windows+[(a,b) for a,b in [(501,800),(801,1000)] if max(caps.values())>=b]:
                 window=f'{start}-{end}'
                 group=[r for r in dist if r['delta']==d and r['policy']==policy and r['window']==window]
                 eligible=[g for g in group if g['rounds']]
@@ -81,7 +84,7 @@ def main(root,out):
                 summary=dict(window=window,policy=policy,delta=d,jobs=len(group),valid=len(eligible),turns=ns,survival=alive/len(group))
                 for k in ['bottom','clear','empty','risk','rescue','low']:
                     for p in [25,50,75]:summary[k+str(p)]=q(values(k),p/100)
-                pool=[r for g in sample for r in g[start-1:end]]
+                pool=[r for s,g in zip(seeds,sample) if caps[s]>=end for r in g[start-1:end]]
                 pooled=metrics(pool)
                 summary.update({k:v for k,v in pooled.items() if k.startswith(('ticks','tail','solo'))})
                 summaries.append(summary)
