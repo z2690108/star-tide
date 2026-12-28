@@ -1,0 +1,4 @@
+safe [0.0, 93.25, 0.8125]
+background, multi-touch, cancel PASS
+blur PASS
+mouse exit PASS
