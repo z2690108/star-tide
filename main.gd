@@ -273,9 +273,9 @@ func save_round():
 		file.store_var([wave,rows_spawned,score,count,elapsed,level,blocks,board_h,legacy_round])
 		file.close()
 
-func restore_round() -> bool:
-	if not FileAccess.file_exists(ROUND_FILE): return false
-	var file = FileAccess.open(ROUND_FILE,FileAccess.READ)
+func restore_round(path=ROUND_FILE) -> bool:
+	if not FileAccess.file_exists(path): return false
+	var file = FileAccess.open(path,FileAccess.READ)
 	if not file or file.get_length() < 4 or file.get_length() > 262144: return false
 	var data = file.get_var(false)
 	if not data is Array or data.size() not in [7,9]: return false
