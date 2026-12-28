@@ -1,0 +1,37 @@
+name: 星潮固定球场长局实验
+on:
+  workflow_dispatch:
+  push:
+    branches: [st019-experiment]
+permissions:
+  contents: read
+jobs:
+  late:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ['0','0.22','0.35','0.42','0.50','layout']
+        seed: [1004,1006]
+        include:
+          - variant: casual
+            seed: 1000
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 安装并校验 Godot 4.7.2
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          echo '9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65  godot.zip' | sha512sum -c -
+          unzip -q godot.zip
+          mkdir bin
+          mv Godot_v4.7.2-stable_linux.x86_64 bin/godot
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: 原难度、成长与布局分开测试
+        run: |
+          godot --headless --editor --import
+          bash scripts/endurance.sh '${{ matrix.variant }}' '${{ matrix.seed }}' '${{ matrix.seed == 1004 && 1000 || 500 }}'
