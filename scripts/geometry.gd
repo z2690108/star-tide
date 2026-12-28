@@ -50,8 +50,22 @@ func run(g,size,dpr,rate):
 	for i in 100:
 		var start=Vector2(240,540)
 		var end=start+Vector2(DRAGS[i%10],0)
-		g.press(start)
-		g.release(end,g.aim_started_ms+220)
+		if baseline:
+			g.press(start)
+			g.release(end,g.aim_started_ms+220)
+		else:
+			# 通过真实输入处理器走一遍正逆坐标变换，轮换鼠标和单指。
+			var e=InputEventScreenTouch.new() if i%2 else InputEventMouseButton.new()
+			if e is InputEventMouseButton: e.button_index=MOUSE_BUTTON_LEFT
+			e.position=g.to_global(start)
+			e.pressed=true
+			g._input(e)
+			assert(g.aiming)
+			g.aim_started_ms=Time.get_ticks_msec()-220
+			e.position=g.to_global(end)
+			e.pressed=false
+			g._input(e)
+			assert(g.state==g.FLIGHT)
 		while g.state not in [g.AIM,g.LOST]:
 			accumulator+=60
 			while accumulator>=rate and g.state not in [g.AIM,g.LOST]:

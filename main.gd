@@ -298,8 +298,13 @@ func restore_round() -> bool:
 		for cell in data[6]:
 			height=maxf(height,BOARD_HEIGHT+maxi(0,-1-cell.y)*GRID_SIZE)
 		var backup=ROUND_FILE+".legacy"
+		var raw=FileAccess.get_file_as_bytes(ROUND_FILE)
+		var number=0
+		while FileAccess.file_exists(backup) and FileAccess.get_file_as_bytes(backup)!=raw:
+			number+=1
+			backup=ROUND_FILE+".legacy."+str(number)
 		if not FileAccess.file_exists(backup):
-			if DirAccess.copy_absolute(ROUND_FILE,backup)!=OK:
+			if DirAccess.copy_absolute(ROUND_FILE,backup)!=OK or FileAccess.get_file_as_bytes(backup)!=raw:
 				push_error("无法备份旧局，保留原存档")
 				save_blocked=true
 	else:
@@ -404,7 +409,7 @@ func _input(e):
 		return
 	if not (e is InputEventMouse or e is InputEventScreenTouch or e is InputEventScreenDrag): return
 	# Godot 已把设备像素转换到视口，唯一逆变换是球场节点自身。
-	var p=to_local(e.position).snapped(Vector2.ONE*.001)
+	var p=(to_local(e.position)*1000.).round()/1000.
 	var inside=Rect2(0,0,BOARD_WIDTH,board_h).has_point(p)
 	if e is InputEventScreenTouch:
 		if e.pressed and inside and touch_id==-1 and not mouse_down:
@@ -852,7 +857,7 @@ func advance():
 		clear_shake()
 		art.events.clear()
 		if feedback: feedback.lost(art,loss_x)
-		if OS.has_feature("web") and FileAccess.file_exists(ROUND_FILE):
+		if OS.has_feature("web") and not save_blocked and FileAccess.file_exists(ROUND_FILE):
 			DirAccess.remove_absolute(ROUND_FILE)
 		record_best()
 		return

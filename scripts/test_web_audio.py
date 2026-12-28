@@ -89,7 +89,7 @@ def check(browser,url,mode,fx,touch,baseline=False):
         def tap(x,y):
             p.touchscreen.tap(x,y)
             p.wait_for_timeout(1050)
-        tap(365,24)
+        tap(365,103)
         pos=p.evaluate('StarTideMusic.position()')
         tap(107,382)
         p.evaluate('probes.forEach(p=>p.peak=0)')
