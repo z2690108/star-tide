@@ -1,0 +1,8 @@
+ZOOM 0.8 [1250, 701, 0.800000011920929, 1] [340.0, 0.0, 0.666666686534882]
+AIM 0.494622260332108
+ZOOM 1.25 [800, 449, 1.25, 1] [339.714294433594, 0.0, 0.66785717010498]
+AIM 0.494622260332108
+BEFORE UP [339.714294433594, 0.0, 0.66785717010498, False, 0.0, 1.0, 0, 1, 0, 0, False, 840.0, False] [['mousedown', False, True], ['mouseup', False, True], ['mousedown', False, True], ['mouseup', False, True], ['mousedown', False, True], ['blur', False, False], ['blur', False, False], ['focus', False, True], ['focus', False, True]]
+FOCUS PASS
+FULLSCREEN FLIGHT 3x PASS [339.714294433594, 0.0, 0.66785717010498, False, 0.0, 1.0, 0, 2, 50, 0, True, 840.0, False]
+LANDSCAPE PASS [334.071411132812, 0.0, 0.439285725355148]

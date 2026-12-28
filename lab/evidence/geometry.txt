@@ -1,0 +1,42 @@
+PASS (480.0, 840.0) DPR=1 Hz=30 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (480.0, 840.0) DPR=2 Hz=60 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (480.0, 840.0) DPR=3 Hz=144 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (360.0, 640.0) DPR=1 Hz=30 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (360.0, 640.0) DPR=2 Hz=60 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (360.0, 640.0) DPR=3 Hz=144 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (390.0, 844.0) DPR=1 Hz=30 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (390.0, 844.0) DPR=2 Hz=60 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (390.0, 844.0) DPR=3 Hz=144 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (375.0, 812.0) DPR=1 Hz=30 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (375.0, 812.0) DPR=2 Hz=60 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (375.0, 812.0) DPR=3 Hz=144 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (768.0, 1024.0) DPR=1 Hz=30 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (768.0, 1024.0) DPR=2 Hz=60 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (768.0, 1024.0) DPR=3 Hz=144 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (1366.0, 768.0) DPR=1 Hz=30 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (1366.0, 768.0) DPR=2 Hz=60 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (1366.0, 768.0) DPR=3 Hz=144 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (1920.0, 1080.0) DPR=1 Hz=30 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (1920.0, 1080.0) DPR=2 Hz=60 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (1920.0, 1080.0) DPR=3 Hz=144 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (3440.0, 1440.0) DPR=1 Hz=30 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (3440.0, 1440.0) DPR=2 Hz=60 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+PASS (3440.0, 1440.0) DPR=3 Hz=144 steps=2397 scores=[50, 70, 110, 160, 170, 240, 390, 390, 450, 750] lost=12
+MIGRATION PASS
+LATE (480.0, 840.0) fast=false peak=174 score=5041180
+LATE (480.0, 840.0) fast=true peak=174 score=5041180
+LATE (360.0, 640.0) fast=false peak=174 score=5041180
+LATE (360.0, 640.0) fast=true peak=174 score=5041180
+LATE (390.0, 844.0) fast=false peak=174 score=5041180
+LATE (390.0, 844.0) fast=true peak=174 score=5041180
+LATE (375.0, 812.0) fast=false peak=174 score=5041180
+LATE (375.0, 812.0) fast=true peak=174 score=5041180
+LATE (768.0, 1024.0) fast=false peak=174 score=5041180
+LATE (768.0, 1024.0) fast=true peak=174 score=5041180
+LATE (1366.0, 768.0) fast=false peak=174 score=5041180
+LATE (1366.0, 768.0) fast=true peak=174 score=5041180
+LATE (1920.0, 1080.0) fast=false peak=174 score=5041180
+LATE (1920.0, 1080.0) fast=true peak=174 score=5041180
+LATE (3440.0, 1440.0) fast=false peak=174 score=5041180
+LATE (3440.0, 1440.0) fast=true peak=174 score=5041180
+GEOMETRY PASS

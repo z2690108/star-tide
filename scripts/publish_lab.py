@@ -45,6 +45,8 @@ def build(data, dest):
                     z.write(path,path.relative_to(data))
         for name in ('200.dat','400.dat'):
             z.write(Path('tests/fixtures')/name,'saves/'+name)
+        for file in sorted(Path('lab/evidence').iterdir()):
+            z.write(file,'evidence/'+file.name)
         z.write('lab/REPORT.md','README.md')
 
 if __name__=='__main__':
