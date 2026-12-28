@@ -107,14 +107,14 @@ def check(browser,url,mode,fx,touch,baseline=False):
 # 设备策略模拟，不能替代 iPhone 真机。旧回归只挂起第一次 resume，
 # 同一次按下中的第二次请求也能解除它，没覆盖“所有请求都等到触摸内启动音源”。
 IOS = """
-let permitted=false;
+let permitted=false, releases=0;
 addEventListener('touchend',e=>{
- if (e.isTrusted && e.target.id==='sound-retry') permitted=true;
+ if (e.isTrusted && ++releases===2) permitted=true;
 },true);
 const hook=AudioBufferSourceNode.prototype.start;
 AudioBufferSourceNode.prototype.start=function(...args){
  const e=window.event;
- if(!window.tapOnly && e?.isTrusted && e.type==='touchend' && this.buffer.length===1)
+ if(!window.delayFirst && e?.isTrusted && e.type==='touchend' && this.buffer.length===1)
    permitted=true;
  return hook.apply(this,args)
 };
@@ -128,25 +128,45 @@ window.AudioContext=new Proxy(Actual,{construct(C,args){
 }});
 """
 
-def check_iphone_path(browser,url,tap_only):
+def check_iphone_path(browser,url,delay_first):
     p=browser.new_page(viewport={'width':390,'height':844},has_touch=True,is_mobile=True,
                        user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 CriOS/136.0 Mobile/15E148 Safari/604.1')
-    p.add_init_script('window.tapOnly='+str(tap_only).lower()+';'+INJECT+IOS)
+    p.add_init_script('window.delayFirst='+str(delay_first).lower()+';'+INJECT+IOS)
     p.goto(url,timeout=90000)
     p.locator('#status').wait_for(state='hidden',timeout=90000)
     p.wait_for_function('!!window.StarTideAudio')
     gesture(p,True)
     assert p.evaluate('clicks===0')
-    if tap_only:
-        p.locator('#sound-retry').tap(timeout=6500)
+    if delay_first:
+        p.wait_for_timeout(1400)
+        assert p.locator('#sound-retry').count()==0
+        assert p.evaluate('StarTideMusic.position()===0')
+        gesture(p,True)
     p.wait_for_function('StarTideMusic.position()>.25&&probes[0].peak>.0001',timeout=10000)
     p.locator('#sound-retry').wait_for(state='detached',timeout=4000)
     events=p.evaluate('probes[0].started.map(e=>e[0])')
     assert p.evaluate('probes.length===1')
     assert sum(abs(length-96)<.002 for length in events)==2
-    if not tap_only:
+    if not delay_first:
         assert sum(abs(length-.156)<.002 for length in events)==1
-    print('iOS branch, tap only',tap_only,'PASS',events[:8],flush=True)
+    print('iOS branch, first drag blocked',delay_first,'PASS',events[:8],flush=True)
+    p.close()
+
+def check_autoplay(browser,url):
+    # 在任何触摸和页面求值前，由页面自行记录首个真实音频输出。
+    p=browser.new_page(viewport={'width':390,'height':844},has_touch=True,is_mobile=True)
+    p.add_init_script(INJECT+"""
+    setInterval(()=>{
+      const m=probes.find(p=>p.music);
+      if(m?.peak>.0001 && window.StarTideMusic?.position()>.25 && !navigator.userActivation.hasBeenActive)
+        console.log('music-before-activation');
+    },50);
+    """)
+    with p.expect_console_message(lambda m: m.text=='music-before-activation',timeout=45000):
+        p.goto(url,timeout=90000)
+    assert p.locator('#sound-retry').count()==0
+    assert p.evaluate('clicks===0 && probes.find(p=>p.music).started.filter(s=>Math.abs(s[0]-96)<.002).length===2')
+    print('zero gesture autoplay PASS',flush=True)
     p.close()
 
 if __name__=='__main__':
@@ -159,6 +179,10 @@ if __name__=='__main__':
     url=f'http://127.0.0.1:{server.server_port}/'
     with sync_playwright() as playwright:
         b=playwright.chromium.launch(executable_path='/usr/bin/chromium',args=['--enable-unsafe-swiftshader','--use-angle=swiftshader'])
+        if not args.baseline:
+            auto=playwright.chromium.launch(executable_path='/usr/bin/chromium',args=['--enable-unsafe-swiftshader','--use-angle=swiftshader','--autoplay-policy=no-user-gesture-required'])
+            check_autoplay(auto,url)
+            auto.close()
         check(b,url,'pending','',True,args.baseline)
         if not args.baseline:
             check(b,url,'reject','pending',False)

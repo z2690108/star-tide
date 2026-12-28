@@ -74,7 +74,6 @@ func unlock():
 	if gate:
 		gate.resume()
 		unlocked=gate.status() in ["running","untracked"]
-		if not gate.active(): return
 	else:
 		unlocked=true
 	if initialized: return
@@ -163,7 +162,8 @@ func sync_layers(art):
 
 func _process(dt):
 	if not initialized:
-		if gate and gate.active(): unlock()
+		# 首帧已恢复设置及章节。立即准备声部，浏览器限制播放时仍可提前解码。
+		if gate: unlock()
 		if not initialized: return
 	if gate: unlocked=gate.status() in ["running","untracked"]
 	if launch_deadline>0:

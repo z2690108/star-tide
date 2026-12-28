@@ -5,7 +5,7 @@ window.StarTideAudio ??= (() => {
     (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
   const shared=!!(apple && effects);
   const enabled=[false,false], states=new WeakMap();
-  let active=false, music=null, fallback=false, decoder, hint, timer;
+  let music=null, fallback=false, decoder;
   function monitor(c) {
     if (!states.has(c)) states.set(c,{time:c.currentTime,at:performance.now(),phase:'initial'});
     const s=states.get(c);
@@ -54,27 +54,8 @@ window.StarTideAudio ??= (() => {
     setTimeout(done,800);
     try { c.resume().then(done,done); } catch { done(); }
   }
-  function checkOutput() {
-    clearTimeout(timer);
-    if (document.hidden || !active) return;
-    const blocked=(enabled[1] && effects && state(effects)!=='running') ||
-      (enabled[0] && state(fallback?effects:music)!=='running');
-    if (!blocked) {
-      hint?.remove();
-      hint=null;
-      return;
-    }
-    if (!hint) {
-      hint=document.createElement('button');
-      hint.id='sound-retry';
-      hint.textContent='轻点开声';
-      hint.style.cssText='position:fixed;z-index:10;left:31%;top:0;height:44px;padding:0 4px;border:none;background:transparent;color:#b5dedc;font:clamp(11px,3.1vw,15px) sans-serif;touch-action:manipulation';
-      document.body.appendChild(hint);
-    }
-    timer=setTimeout(checkOutput,500);
-  }
   function resume(inGesture=false) {
-    if (!active || document.hidden) return;
+    if (document.hidden) return;
     if (enabled[0] && !fallback && !music) {
       try {
         if (!new Audio().canPlayType('audio/ogg; codecs="vorbis"')) throw Error();
@@ -83,12 +64,9 @@ window.StarTideAudio ??= (() => {
     }
     if (enabled[1] || (enabled[0] && (fallback || shared))) wake(effects,inGesture===true);
     if (enabled[0] && !fallback && !shared) wake(music,inGesture===true);
-    clearTimeout(timer);
-    timer=setTimeout(checkOutput,900);
   }
   function gesture(e) {
     if (!e.isTrusted) return;
-    active=true;
     resume(true);
   }
   for (const type of ['pointerdown','pointerup','touchstart','touchend','mousedown','mouseup','click','keydown'])
@@ -99,7 +77,6 @@ window.StarTideAudio ??= (() => {
   return {
     settings(m,s) { enabled[0]=m;enabled[1]=s;resume(); },
     resume,
-    active:()=>active,
     ctx:()=>music,
     // 设备通常是 44.1/48 kHz，离线解码维持 24 kHz 内存预算，无第二个硬件输出。
     decode(data) {
