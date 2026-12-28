@@ -22,6 +22,9 @@
 | ST-014 | 潮汐点云、能量和视听联动 | v1.8.1-rc2 待验收 | [验收图集与正常、三倍速录像](https://github.com/z2690108/star-tide/blob/st-014-review/RC2/README.md) · 重点复核裂纹、球数切换、手机安全区及满载可读性 |
 | ST-015 | 潮声 · 五章配器、碰撞与失守反馈 | v1.9.0 已发布待验收 | 接续 ST-014 rc2 和 ST-001。复核[声音设计](AUDIO.md)、手机扬声器与耳机听感、Safari 切章相位、后台恢复和 23 球慢帧 |
 | ST-016 | 潮声精修 · 首次出声、乐曲层次与球场边框 | v1.9.2-rc2 待 iPhone Chrome 自动播放与首发验收 | 保留 ST-015 总谱和玩法。首次拖动、等响度对照及边框见 [AUDIO.md](AUDIO.md) 和 [ART.md](ART.md)。待 iPhone 试听及底栏复测 |
+| ST-017 | 统一逻辑球场和桌面输入 | v1.10.0 待设备验收 | [截图与回放](https://github.com/z2690108/star-tide/tree/st017-review) · [CI](https://github.com/z2690108/star-tide/actions/runs/52253043128) |
+| ST-018 | 固定球场难度基线 | 已测 | 四策略 × 八个种子，见 [BALANCE.md](BALANCE.md) |
+| ST-019 | 后期增长、布局和长局 CI | 隔离实验，未应用到玩家局 | [长局 CI](https://github.com/z2690108/star-tide/actions/runs/52252827621) · [超长回合复查](https://github.com/z2690108/star-tide/actions/runs/52254172995) |
 
 ## ST-001 · 发射形成可辨认的旋律
 
