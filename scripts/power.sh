@@ -17,5 +17,5 @@ done | xargs -n2 -P "${PARALLEL:-2}" bash -ec '
     grep -qx "POWER PASS" "$log" && ! grep -q "ERROR:" "$log"
 ' _
 for policy in high casual; do
-    test "$(awk '/^PREFIX /{print $NF}' "$out"/"$policy"-*.log | sort -u | wc -l)" = 1
+    test "$(awk '/^PREFIX /{print $NF}' "$out"/"$policy"-"$sample"-*.log | sort -u | wc -l)" = 1
 done

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>星潮 · 平衡试验场</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#030b11;color:#dce9ee;font:16px/1.7 system-ui,sans-serif;font-variant-numeric:tabular-nums}main{max-width:860px;padding:36px 22px 80px;margin:auto}header{position:relative;padding:34px 0 22px}canvas{width:100%;height:156px;position:absolute;inset:0;z-index:-1}h1{font-size:clamp(30px,6vw,50px);letter-spacing:3px;margin:15px 0 0}small,p{color:#9db3c0;font-size:14px}h2,legend{font-size:18px;font-weight:500;letter-spacing:1.2px}fieldset{border:0;margin:24px 0;padding:0}legend{margin-bottom:12px}nav{display:flex;gap:6px}button,a{color:#a3ced2;font:inherit;cursor:pointer}button{background:#101e26;border:1px solid #263c47;flex:1;min-width:0;padding:9px 1px;min-height:48px;border-radius:3px;font-size:15px}button[aria-pressed=true]{color:#bbf6ef;background:#123339;border-color:#70cdc5}a{display:inline-block;text-underline-offset:5px;margin:5px 15px 5px 0}#start{display:block;text-align:center;background:#94e5db;color:#0c242a;text-decoration:none;margin:18px 0 8px;padding:13px;border-radius:3px;font-weight:600}section{border-top:1px solid #22323a;margin-top:38px;padding-top:16px}svg{width:100%;display:block;margin:12px 0}#results{font-size:14px}table{width:100%;border-collapse:collapse;text-align:right}th,td{padding:9px 2px;border-bottom:1px solid #1c303a}th{font-weight:400;color:#93b1bc}td:first-child,th:first-child{text-align:left}strong{color:#8adbd2}select{font:inherit;padding:8px;color:#cedfe3;background:#0b1a23;border:1px solid #28434c;min-height:44px}#key{display:flex;justify-content:space-between;flex-wrap:wrap}#note{min-height:44px}small{letter-spacing:2px}button:focus-visible,a:focus-visible{outline:2px solid white}
+</style>
+<main><header><canvas></canvas><small>STAR TIDE　 /　 ST-019</small><h1>星潮 · 平衡试验场</h1></header>
+<p>各档共用同一开局和原版快照。已在场的砖块不变，从第 121 次实际补行起，新砖和同档机关才按所选系数成长。</p>
+<fieldset><legend>生命成长 δ</legend><nav id="growth"></nav></fieldset>
+<fieldset><legend>起始盘面</legend><nav id="waves"></nav></fieldset>
+<p id="note"></p><a id="start">进入球场</a>
+<p>浏览器返回此页可切换系数。测试进度与公开版隔离，刷新会回到选定盘面。200 和 400 回合来自原版 High 种子 1004，续玩统一使用新的随机流。</p>
+<section id="results"><h2>难度分布</h2>
+<nav id="policy"></nav><p><select id="metric"><option value="bottom">只剩底三行</option><option value="alive">结算存活</option><option value="clear">清屏</option><option value="risk">临危</option></select></p>
+<div id="key"></div><svg viewBox="0 0 600 260" role="img" aria-label="五个成长系数的难度曲线"></svg>
+<p id="caption"></p>
+<h2>第 301–500 回合</h2><table><thead><tr><th>系数</th><th>有效局</th><th>底三行</th><th>临危率</th><th>P95 秒</th></tr></thead><tbody></tbody></table>
+<p>底三行、临危率取每局比例的中位数，耗时按窗口内全部回合计算。只把到达窗口的局纳入分布，未到达的局仍计入存活率分母。</p>
+<a href="https://github.com/z2690108/star-tide/blob/st020-candidate/lab/REPORT.md">复核报告</a><a href="report.zip">逐轮 CSV 和统计</a><a href="https://github.com/z2690108/star-tide/actions/runs/52263434065">长测 CI</a><a href="https://github.com/z2690108/star-tide/actions/runs/52320240211">留出 CI</a><a href="../">公开版首页</a>
+</section></main>
+<script>
+const $=id=>document.getElementById(id),params=new URLSearchParams(location.search);
+const ds=['0','0.22','0.35','0.42','0.50'], colors=['#b0b8c4','#64dbd4','#e2b064','#db8e9a','#99a5ee'];
+let delta=ds.includes(params.get('delta'))?params.get('delta'):'0',wave=['200','400'].includes(params.get('wave'))?params.get('wave'):'1',policy='casual';
+function choose(id,items,value,cb){
+ const el=$(id);el.replaceChildren();for(const [k,v] of items){const b=document.createElement('button');b.textContent=v;b.setAttribute('aria-pressed',k===value);b.onclick=()=>{choose(id,items,k,cb);cb(k)};el.append(b)}
+}
+function update(){
+ const url='?delta='+delta+'&wave='+wave;
+ history.replaceState(null,'',url);$('start').href='index.html'+url;
+ $('start').textContent='试玩'+(delta==='0'?'原版':' δ '+delta)+'　·　第 '+wave+' 回合';
+ $('note').textContent='假设原始生命为 100，第 240 次补行生成的普通砖为 '+Math.round(100*Math.pow(2,+delta))+' 点，第 480 次为 '+Math.round(100*Math.pow(4,+delta))+' 点。';
+}
+choose('growth',ds.map(d=>[d,d==='0'?'原版':d]),delta,v=>{delta=v;update()});
+choose('waves',[['1','新局'],['200','200 回合'],['400','400 回合']],wave,v=>{wave=v;update()});update();
+const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');canvas.width=1600;canvas.height=312;
+for(let j=0;j<32;j++)for(let i=0;i<185;i++){let x=i/184,y=157+72*Math.sin(x*9+j*.092)+42*Math.cos(x*17-j*.037);ctx.fillStyle='rgba(104,224,216,'+(.04+.53*x*x)+')';ctx.fillRect(x*1600,y,2.4,2.4)}
+function graph(data){
+ const m=$('metric').value;
+ const X=x=>69+510*x/500,Y=y=>223-205*y/100;
+ let svg='';
+ for(const y of [0,25,50,75,100])svg+='<path stroke="#223843" d="M69 '+Y(y)+'H579"/><text fill="#b3c9cd" text-anchor="end" x="61" y="'+(Y(y)+6)+'">'+y+'%</text>';
+ for(const x of [0,100,200,300,400,500])svg+='<text fill="#b3c9cd" text-anchor="middle" x="'+X(x)+'" y="249">'+x+'</text>';
+ $('key').innerHTML='';document.querySelector('tbody').innerHTML='';
+ ds.forEach((d,i)=>{
+ const a=data[policy][d];$('key').innerHTML+='<span style="color:'+colors[i]+'">● '+(i?d:'原版')+'</span>';
+ svg+='<path d="'+a[m].map(([x,y],j)=>(j?'L':'M')+X(x)+' '+Y(y)).join(' ')+'" stroke-width="2.4" stroke="'+colors[i]+'" fill="none"/>';
+ document.querySelector('tbody').innerHTML+='<tr><td style="color:'+colors[i]+'">'+(i?d:'原版')+'</td>'+a.stats.map(s=>'<td>'+s+'</td>').join('')+'</tr>';
+ });
+ document.querySelector('svg').innerHTML=svg;
+ $('caption').textContent=m==='alive'?'横轴为回合数，纵轴为结算后仍存活的开局比例。':'每 20 回合一组，按实际进入该区间的回合汇总。失败轮底三行计否。';
+}
+fetch('curves.json').then(r=>r.json()).then(data=>{choose('policy',[['casual','Casual · 粗瞄'],['high','High · 高位']],policy,p=>{policy=p;graph(data)});$('metric').onchange=()=>graph(data);graph(data)}).catch(()=>$('results').hidden=true);
+</script></html>
