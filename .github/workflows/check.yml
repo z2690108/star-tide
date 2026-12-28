@@ -35,3 +35,42 @@ jobs:
           name: star-tide-${{ github.sha }}
           path: ${{ runner.temp }}/results/
           if-no-files-found: error
+  geometry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: 固定引擎及 Web 模板
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          echo '9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65  godot.zip' | sha512sum -c -
+          unzip -q godot.zip
+          mkdir bin
+          mv Godot_v4.7.2-stable_linux.x86_64 bin/godot
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: 逐步回放与旧局迁移
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence"
+          godot --headless --editor --import
+          XDG_DATA_HOME=$(mktemp -d) godot --headless --script scripts/geometry.gd 2>&1 | tee "$RUNNER_TEMP/evidence/geometry.log"
+          grep -qx 'GEOMETRY PASS' "$RUNNER_TEMP/evidence/geometry.log"
+          ! grep -E 'ERROR:|Assertion failed' "$RUNNER_TEMP/evidence/geometry.log"
+          grep '^TRACE ' "$RUNNER_TEMP/evidence/geometry.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: 导出独立固定种子测试包并回放触控和鼠标
+        run: |
+          set -eo pipefail
+          bash scripts/setup.sh
+          python3 -m pip install playwright==1.55.0
+          python3 -m playwright install chromium
+          python3 scripts/web_fixture.py "$RUNNER_TEMP/fixture"
+          (cd "$RUNNER_TEMP/fixture" && mkdir web && godot --headless --editor --import && godot --headless --export-release Web web/index.html)
+          python3 -Bu scripts/web_geometry.py "$RUNNER_TEMP/fixture/web" "$RUNNER_TEMP/evidence" | tee "$RUNNER_TEMP/evidence/web.log"
+          grep '^WEB PASS' "$RUNNER_TEMP/evidence/web.log" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: geometry-${{ github.sha }}
+          path: ${{ runner.temp }}/evidence/
